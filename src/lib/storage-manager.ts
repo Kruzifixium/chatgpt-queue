@@ -1,4 +1,4 @@
-import type { QueueEntry, ShortcutConfig } from "./types";
+import type { QueueEntry, ShortcutConfig, ShortcutPreset } from "./types";
 import { storageKeyForIdentifier as defaultStorageKeyForIdentifier } from "./storage";
 
 export interface PersistedQueueState {
@@ -9,6 +9,7 @@ export interface PersistedQueueState {
   pauseReason: string;
   pausedAt: number | null;
   shortcuts?: ShortcutConfig;
+  shortcutPreset?: ShortcutPreset;
 }
 
 export type StorageErrorType = "load" | "save" | "migrate";

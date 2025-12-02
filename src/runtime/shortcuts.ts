@@ -5,6 +5,7 @@ import type {
     KeyboardShortcutEntry,
     QueueModelDefinition,
     ShortcutKeyToken,
+    ShortcutPreset,
     ThinkingLevel,
     ThinkingOption,
 } from "../lib/types";
@@ -18,6 +19,7 @@ export interface ShortcutContext {
     isApplePlatform: boolean;
     modelShortcutOrder: string[];
     thinkingOptions: ThinkingOption[];
+    shortcutPreset: ShortcutPreset;
     userPlan: UserPlan;
     getQueueRows(): HTMLElement[];
     focusQueueRow(row: HTMLElement): boolean;
@@ -53,28 +55,69 @@ export const initShortcuts = (ctx: ShortcutContext): ShortcutController => {
     const KEYBOARD_SHORTCUT_SECTION_LABEL = "Queue, models & thinking";
     const SHORTCUT_POPOVER_REFRESH_DELAYS = [0, 160, 360, 640];
 
+    const shouldTreatThinkingAsModels = ctx.shortcutPreset === "thinking-models";
+
+    type ModelShortcutTarget =
+        | { type: "model"; model: QueueModelDefinition }
+        | { type: "thinking"; thinking: ThinkingOption };
+
     const resolveAvailableModels = (): QueueModelDefinition[] =>
         ctx
             .dedupeModelsForDisplay([...ctx.state.models])
             .filter((model) => isModelAvailableForPlan(model, ctx.userPlan))
             .sort((a, b) => ctx.resolveModelOrder(a) - ctx.resolveModelOrder(b));
 
+    const resolveModelShortcutTargets = (): ModelShortcutTarget[] => {
+        const targets: ModelShortcutTarget[] = resolveAvailableModels().map((model) => ({
+            type: "model",
+            model,
+        }));
+
+        if (shouldTreatThinkingAsModels) {
+            ctx.thinkingOptions.forEach((option) => {
+                targets.push({ type: "thinking", thinking: option });
+            });
+        }
+
+        return targets;
+    };
+
     const resolveModelShortcutKeys = (): string[] => {
-        const availableCount = resolveAvailableModels().length;
+        const availableCount = resolveModelShortcutTargets().length;
+
         if (availableCount <= 0) return [];
+
         return ctx.modelShortcutOrder.slice(0, availableCount);
     };
 
     const buildModelShortcutEntries = (): KeyboardShortcutEntry[] => {
         const modelShortcutKeys = resolveModelShortcutKeys();
-        const availableModels = resolveAvailableModels();
+        const targets = resolveModelShortcutTargets();
+
         return modelShortcutKeys.map((key, index) => {
             const number = key === "0" ? 10 : index + 1;
-            const model = availableModels[index];
-            const modelLabel = model?.label || model?.id || `model ${number}`;
-            const label = `Select model: ${modelLabel}`;
+            const target = targets[index];
             const macKeys: ShortcutKeyToken[] = ["command", "option", key];
             const otherKeys: ShortcutKeyToken[] = ["control", "alt", key];
+
+            if (target?.type === "thinking") {
+                const thinkingLabel = target.thinking?.label || `Thinking ${number}`;
+                const label = `Select model: Thinking - ${thinkingLabel}`;
+
+                return {
+                    id: `model-select-${number}`,
+                    label,
+                    macKeys,
+                    otherKeys,
+                };
+            }
+
+            const modelLabel =
+                target?.type === "model"
+                    ? target.model?.label || target.model?.id || `model ${number}`
+                    : `model ${number}`;
+            const label = `Select model: ${modelLabel}`;
+
             return {
                 id: `model-select-${number}`,
                 label,
@@ -84,13 +127,16 @@ export const initShortcuts = (ctx: ShortcutContext): ShortcutController => {
         });
     };
 
-    const buildThinkingShortcutEntries = (): KeyboardShortcutEntry[] =>
-        ctx.thinkingOptions.map((option) => ({
+    const buildThinkingShortcutEntries = (): KeyboardShortcutEntry[] => {
+        if (shouldTreatThinkingAsModels) return [];
+
+        return ctx.thinkingOptions.map((option) => ({
             id: `thinking-${option.id}`,
             label: `Set thinking time: ${option.label}`,
             macKeys: ["command", "control", option.digit || ""] as ShortcutKeyToken[],
             otherKeys: ["control", "alt", option.digit || ""] as ShortcutKeyToken[],
         }));
+    };
 
     const BASE_SHORTCUT_ENTRIES: KeyboardShortcutEntry[] = [
         {
@@ -462,14 +508,27 @@ export const initShortcuts = (ctx: ShortcutContext): ShortcutController => {
     };
 
     const handleModelShortcut = async (index: number) => {
-        const availableModels = resolveAvailableModels();
-        const target = availableModels[index];
+        const targets = resolveModelShortcutTargets();
+        const target = targets[index];
+
         if (!target) return;
-        await ctx.handleComposerModelSelection(target);
+
+        if (target.type === "thinking" && target.thinking?.id) {
+            await handleThinkingShortcut(target.thinking.id);
+
+            return;
+        }
+
+        if (target.type === "model") {
+            await ctx.handleComposerModelSelection(target.model);
+        }
     };
 
     const resolveThinkingShortcut = (event: KeyboardEvent | null): ThinkingLevel | null => {
         if (!event) return null;
+
+        if (shouldTreatThinkingAsModels) return null;
+
         const usesCombo = ctx.isApplePlatform
             ? event.metaKey && event.ctrlKey
             : event.ctrlKey && event.altKey;

@@ -1,12 +1,19 @@
 import { createConfirmModal, type ModalElements } from "./modal";
 import { h } from "./template";
-import type { KeyboardShortcutEntry, ShortcutConfig, ShortcutKeyToken } from "../types";
+import type {
+  KeyboardShortcutEntry,
+  ShortcutConfig,
+  ShortcutKeyToken,
+  ShortcutPreset,
+} from "../types";
 
 export interface SettingsModalContext {
   getState: () => { shortcuts: ShortcutConfig };
   isApplePlatform: boolean;
-  allShortcuts: KeyboardShortcutEntry[];
+  shortcutPreset: ShortcutPreset;
+  getAllShortcuts: () => KeyboardShortcutEntry[];
   onSave: (shortcuts: ShortcutConfig) => void;
+  onPresetChange: (preset: ShortcutPreset) => void;
 }
 
 export interface SettingsModalElements extends ModalElements {
@@ -232,6 +239,7 @@ export const createSettingsModal = (
     className: "cq-settings-list cq-settings-grid",
   });
 
+  let currentPreset: ShortcutPreset = ctx.shortcutPreset;
   let activeSectionId: string | null = null;
 
   const groupShortcuts = (entries: KeyboardShortcutEntry[]) => {
@@ -372,13 +380,21 @@ export const createSettingsModal = (
   const renderAllShortcuts = () => {
     shortcutsList.textContent = "";
     const query = searchQuery.trim().toLowerCase();
+    const allShortcuts = ctx.getAllShortcuts();
     const filtered = query
-      ? ctx.allShortcuts.filter((entry) =>
+      ? allShortcuts.filter((entry) =>
           entry.label.toLowerCase().includes(query),
         )
-      : ctx.allShortcuts;
+      : allShortcuts;
 
     const sections = groupShortcuts(filtered);
+    const sectionIds = sections.map((section) =>
+      `shortcut-section-${section.title.toLowerCase().replace(/\s+/g, "-")}`,
+    );
+
+    if (!activeSectionId || !sectionIds.includes(activeSectionId)) {
+      activeSectionId = sectionIds[0] || null;
+    }
 
     nav.textContent = "";
     nav.appendChild(navClose);
@@ -399,10 +415,10 @@ export const createSettingsModal = (
       return;
     }
 
-    sections.forEach((section, index) => {
+    sections.forEach((section) => {
       const sectionId = `shortcut-section-${section.title.toLowerCase().replace(/\s+/g, "-")}`;
       const navBtn = h("button", {
-        className: `cq-settings-nav-btn${index === 0 ? " is-active" : ""}`,
+        className: `cq-settings-nav-btn${sectionId === activeSectionId ? " is-active" : ""}`,
         attrs: {
           type: "button",
           role: "tab",
@@ -450,6 +466,69 @@ export const createSettingsModal = (
     });
   };
 
+  const presetOptions: Array<{ value: ShortcutPreset; label: string; description: string }> = [
+    {
+      value: "classic",
+      label: "Classic (separate thinking keys)",
+      description: "Keep Command+Ctrl/Ctrl+Alt digits mapped to thinking levels.",
+    },
+    {
+      value: "thinking-models",
+      label: "Thinking as models",
+      description: "Treat thinking options as model entries and use the model shortcut combo.",
+    },
+  ];
+
+  const presetButtons: HTMLButtonElement[] = [];
+
+  const syncPresetButtons = () => {
+    presetButtons.forEach((button) => {
+      const isActive = button.dataset.cqPreset === currentPreset;
+
+      button.classList.toggle("is-active", isActive);
+      button.setAttribute("aria-pressed", isActive ? "true" : "false");
+    });
+  };
+
+  const presetOptionsRow = h("div", { className: "cq-settings-preset-options" });
+
+  presetOptions.forEach((option) => {
+    const button = h("button", {
+      className: "cq-btn cq-preset-btn",
+      attrs: {
+        type: "button",
+        "data-cq-preset": option.value,
+        title: option.description,
+      },
+      text: option.label,
+    }) as HTMLButtonElement;
+
+    button.addEventListener("click", () => {
+      if (currentPreset === option.value) return;
+
+      currentPreset = option.value as ShortcutPreset;
+      ctx.onPresetChange(currentPreset);
+      syncPresetButtons();
+      renderAllShortcuts();
+    });
+
+    presetButtons.push(button);
+    presetOptionsRow.appendChild(button);
+  });
+
+  const presetBlock = h("div", { className: "cq-settings-preset" });
+  const presetHeading = h("div", {
+    className: "cq-settings-section-title",
+    text: "Keybind preset",
+  });
+  const presetHelp = h("p", {
+    className: "cq-settings-preset-help",
+    text: "Choose whether thinking time keeps its own shortcut combo or rides along with model shortcuts.",
+  });
+
+  presetBlock.append(presetHeading, presetHelp, presetOptionsRow);
+  syncPresetButtons();
+
   renderAllShortcuts();
   // Ensure an initial active section
   if (!activeSectionId) {
@@ -480,7 +559,7 @@ export const createSettingsModal = (
     modal.root.remove();
   };
 
-  contentColumn.append(heading, searchWrap, shortcutsList);
+  contentColumn.append(heading, presetBlock, searchWrap, shortcutsList);
   shell.append(nav, contentColumn);
 
   modal.body.textContent = "";

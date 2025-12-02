@@ -71,3 +71,5 @@ export interface ShortcutConfig {
     otherKeys: ShortcutKeyToken[];
   };
 }
+
+export type ShortcutPreset = "classic" | "thinking-models";

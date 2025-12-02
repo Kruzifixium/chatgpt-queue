@@ -4,6 +4,7 @@ import type {
   QueueModelGroupMeta,
   QueuePhase,
   ShortcutConfig,
+  ShortcutPreset,
 } from "./types";
 
 export interface QueueState {
@@ -20,6 +21,7 @@ export interface QueueState {
   modelSections: string[];
   modelGroups: Record<string, QueueModelGroupMeta>;
   shortcuts: ShortcutConfig;
+  shortcutPreset: ShortcutPreset;
 }
 
 export const createInitialState = (): QueueState => ({
@@ -36,4 +38,5 @@ export const createInitialState = (): QueueState => ({
   modelSections: [],
   modelGroups: {},
   shortcuts: {},
+  shortcutPreset: "classic",
 });

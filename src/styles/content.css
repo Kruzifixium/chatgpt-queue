@@ -1064,6 +1064,41 @@
   background: #1c1d1f;
 }
 
+.cq-settings-preset {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 10px;
+  background: #1c1d1f;
+}
+
+.cq-settings-preset-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.cq-settings-preset-help {
+  margin: 0;
+  color: #9ca3af;
+  font-size: 13px;
+}
+
+.cq-preset-btn {
+  border-radius: 999px;
+  padding: 6px 12px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.cq-preset-btn.is-active {
+  background: rgba(16, 163, 127, 0.16);
+  border-color: #10a37f;
+  color: #d1fae5;
+}
+
 .cq-settings-label {
   flex: 1;
   font-size: 14px;

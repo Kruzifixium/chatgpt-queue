@@ -6,7 +6,12 @@ import {
     createStorageManager,
     type PersistedQueueState,
 } from "../lib/storage-manager";
-import type { QueueEntry, QueueModelDefinition, ThinkingLevel } from "../lib/types";
+import type {
+    QueueEntry,
+    QueueModelDefinition,
+    ShortcutPreset,
+    ThinkingLevel,
+} from "../lib/types";
 import {
     THINKING_TIME_OPTIONS,
     isThinkingLevelAvailableForPlan,
@@ -207,6 +212,8 @@ class ContentRuntime {
 
     private shortcuts: ShortcutHandles = null;
 
+    private shortcutPresetInUse: ShortcutPreset = "classic";
+
     private settingsModal: SettingsModalElements | null = null;
 
     private saveTimer: ReturnType<typeof setTimeout> | null = null;
@@ -244,6 +251,7 @@ class ContentRuntime {
         pauseReason: this.ctx.state.pauseReason,
         pausedAt: this.ctx.state.pausedAt,
         shortcuts: this.ctx.state.shortcuts,
+        shortcutPreset: this.ctx.state.shortcutPreset,
     });
 
     private saveState = (
@@ -381,6 +389,7 @@ class ContentRuntime {
             isApplePlatform: this.ctx.platform.isApplePlatform,
             modelShortcutOrder: this.ctx.platform.modelShortcutKeyOrder,
             thinkingOptions: thinkingShortcutOptions,
+            shortcutPreset: this.ctx.state.shortcutPreset,
             userPlan: detectedPlan,
             getQueueRows: () => this.queueController?.getQueueRows() ?? [],
             focusQueueRow: (row) => this.queueController?.focusQueueRow(row) ?? false,
@@ -400,7 +409,23 @@ class ContentRuntime {
             queueComposerInput,
             openSettings: () => this.openSettings(),
         });
+
+        this.shortcutPresetInUse = this.ctx.state.shortcutPreset;
     }
+
+    private setShortcutPreset = (preset: ShortcutPreset) => {
+        const nextPreset: ShortcutPreset =
+            preset === "thinking-models" ? "thinking-models" : "classic";
+
+        if (this.ctx.state.shortcutPreset === nextPreset) return;
+
+        this.ctx.state.shortcutPreset = nextPreset;
+
+        this.shortcuts?.dispose();
+        this.initShortcuts();
+        this.scheduleSaveState();
+        this.shortcuts?.refreshPopoverBurst();
+    };
 
     private openSettings = () => {
         if (this.settingsModal) {
@@ -409,16 +434,18 @@ class ContentRuntime {
         }
 
         if (!this.shortcuts) return;
-
-        const allShortcuts = this.shortcuts.getAllShortcutEntries();
         const modal = createSettingsModal({
             getState: () => this.ctx.state,
             isApplePlatform: this.ctx.platform.isApplePlatform,
-            allShortcuts,
+            shortcutPreset: this.ctx.state.shortcutPreset,
+            getAllShortcuts: () => this.shortcuts?.getAllShortcutEntries() ?? [],
             onSave: (shortcuts) => {
                 this.ctx.state.shortcuts = shortcuts;
                 this.scheduleSaveState();
                 this.shortcuts?.refreshPopover();
+            },
+            onPresetChange: (preset) => {
+                this.setShortcutPreset(preset);
             },
         });
 
@@ -518,6 +545,13 @@ class ContentRuntime {
         this.ctx.state.pauseReason = typeof cq?.pauseReason === "string" ? cq.pauseReason : "";
         this.ctx.state.pausedAt = typeof cq?.pausedAt === "number" ? cq.pausedAt : null;
         this.ctx.state.shortcuts = cq?.shortcuts && typeof cq.shortcuts === "object" ? cq.shortcuts : {};
+        this.ctx.state.shortcutPreset = cq?.shortcutPreset === "thinking-models" ? "thinking-models" : "classic";
+
+        if (this.shortcuts && this.ctx.state.shortcutPreset !== this.shortcutPresetInUse) {
+            this.shortcuts.dispose();
+            this.initShortcuts();
+        }
+
         this.ctx.emitStateChange("state:hydrate");
         this.hydrated = true;
         this.queueController?.setHydrated(true);

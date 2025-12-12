@@ -15,7 +15,7 @@ export default defineConfig({
   manifest: {
     name: "chatgpt-queue",
     description: "Queue prompts and auto-send after each reply finishes.",
-    version: "0.3.1",
+    version: "0.3.2",
     action: {
       default_title: "chatgpt-queue",
     },

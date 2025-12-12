@@ -289,7 +289,6 @@ const runComposerAttachmentSend = async (attachments: Attachment[]) => {
     text: "Queued with attachments",
     attachments: attachments.map((attachment) => ({ ...attachment })),
     model: null,
-    modelLabel: null,
     thinking: null,
   });
 

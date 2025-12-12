@@ -23,7 +23,6 @@ export const createQueueHelpers = (
         text: entry,
         attachments: [],
         model: null,
-        modelLabel: null,
         thinking: null,
       };
     }
@@ -33,12 +32,13 @@ export const createQueueHelpers = (
         text: coerceText(entry),
         attachments: [],
         model: null,
-        modelLabel: null,
         thinking: null,
       };
     }
 
-    const payload = entry as Partial<QueueEntry> & { attachments?: unknown[] };
+    const payload = entry as Partial<QueueEntry> & {
+      attachments?: unknown[];
+    };
 
     const attachments = Array.isArray(payload.attachments)
       ? payload.attachments
@@ -47,14 +47,12 @@ export const createQueueHelpers = (
       : [];
 
     const model = coerceModel(payload.model);
-    const modelLabel = coerceModel(payload.modelLabel);
     const thinking = normalizeThinking(payload.thinking as ThinkingLevel | null);
 
     return {
       text: coerceText(payload.text),
       attachments,
       model,
-      modelLabel,
       thinking,
     };
   };
@@ -65,7 +63,6 @@ export const createQueueHelpers = (
       ? entry.attachments.map((attachment) => cloneAttachment(attachment))
       : [],
     model: entry.model || null,
-    modelLabel: entry.modelLabel || null,
     thinking: normalizeThinking(entry.thinking) || null,
   });
 

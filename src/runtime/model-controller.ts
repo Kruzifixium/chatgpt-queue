@@ -1115,7 +1115,6 @@ export const initModelController = (ctx: ModelControllerContext): ModelControlle
 	                return {
 	                    ...model,
 	                    selected: true,
-	                    ...(labelText ? { modelLabel: labelText } : {}),
 	                };
 	            }
 	            if (model.selected) {
@@ -1127,7 +1126,6 @@ export const initModelController = (ctx: ModelControllerContext): ModelControlle
 	            STATE.models.push({
 	                id: canonicalId,
 	                label: labelText || canonicalId,
-	                ...(labelText ? { modelLabel: labelText } : {}),
 	                selected: true,
 	            });
 	        }
@@ -1301,16 +1299,15 @@ export const initModelController = (ctx: ModelControllerContext): ModelControlle
             "";
         if (directLabel) return directLabel;
         if (currentModelId) return currentModelId;
-        const selected =
-            STATE.models.find((model) => model.selected) || STATE.models[0];
-        if (selected) {
-            return (
-                selected.label ||
-                selected.modelLabel ||
-                selected.id ||
-                MODEL_BUTTON_FALLBACK_LABEL
-            );
-        }
+	        const selected =
+	            STATE.models.find((model) => model.selected) || STATE.models[0];
+	        if (selected) {
+	            return (
+	                selected.label ||
+	                selected.id ||
+	                MODEL_BUTTON_FALLBACK_LABEL
+	            );
+	        }
         return MODEL_BUTTON_FALLBACK_LABEL;
     };
 
@@ -1491,11 +1488,10 @@ export const initModelController = (ctx: ModelControllerContext): ModelControlle
         if (!currentModelId) return false;
         let updated = false;
         STATE.queue.forEach((entry) => {
-            if (!entry.model) {
-                entry.model = currentModelId;
-                entry.modelLabel = currentModelLabel;
-                updated = true;
-            }
+	            if (!entry.model) {
+	                entry.model = currentModelId;
+	                updated = true;
+	            }
         });
         if (updated) saveState();
         return updated;

@@ -191,11 +191,11 @@ export const initShortcuts = (ctx: ShortcutContext): ShortcutController => {
                 };
             }
 
-            const modelLabel =
+            const modelDisplayLabel =
                 target?.type === "model"
                     ? target.model?.label || target.model?.id || `model ${number}`
                     : `model ${number}`;
-            const label = `Select model: ${modelLabel}`;
+            const label = `Select model: ${modelDisplayLabel}`;
 
             return {
                 id: `model-select-${number}`,

@@ -788,7 +788,7 @@ export const initComposerController = (ctx: ComposerControllerContext): Composer
     const openQueueEntryThinkingDropdown = (index: number, anchor: HTMLElement) => {
         if (!(anchor instanceof HTMLElement)) return;
         const entry = STATE.queue[index];
-        if (!entry || !supportsThinkingForModel(entry.model, entry.modelLabel)) return;
+        if (!entry || !supportsThinkingForModel(entry.model)) return;
         if (thinkingDropdown && thinkingDropdownAnchor === anchor) {
             closeThinkingDropdown();
             return;
@@ -838,7 +838,7 @@ export const initComposerController = (ctx: ComposerControllerContext): Composer
 	        index: number,
 	    ): HTMLElement | null => {
 	        if (!entry) return null;
-	        if (!supportsThinkingForModel(entry.model, entry.modelLabel)) return null;
+	        if (!supportsThinkingForModel(entry.model)) return null;
 
 	        const resolveAutoModelSelection = (): QueueModelDefinition | null => {
 	            const models = STATE.models || [];
@@ -1047,10 +1047,11 @@ export const initComposerController = (ctx: ComposerControllerContext): Composer
                     `.${UI_CLASS.modelButtonValue}`,
                 );
         }
-        const label = labelForModel(
-            getCurrentModelId(),
-            getCurrentModelLabel() || getCurrentModelId() || "Select model",
-        );
+        const currentModelId = getCurrentModelId();
+
+        const label = currentModelId
+            ? labelForModel(currentModelId)
+            : "Select model";
         if (composerModelLabelButtonValue) {
             composerModelLabelButtonValue.textContent = label;
         }
@@ -1251,10 +1252,11 @@ export const initComposerController = (ctx: ComposerControllerContext): Composer
             button.className = UI_CLASS.modelButton;
             const value = document.createElement("span");
             value.className = UI_CLASS.modelButtonValue;
-            value.textContent = labelForModel(
-                getCurrentModelId(),
-                getCurrentModelLabel() || "Select model",
-            );
+            const currentModelId = getCurrentModelId();
+
+            value.textContent = currentModelId
+                ? labelForModel(currentModelId)
+                : "Select model";
             button.append(value);
             button.addEventListener("click", (event) => {
                 event.preventDefault();
@@ -1498,11 +1500,8 @@ export const initComposerController = (ctx: ComposerControllerContext): Composer
             return false;
         }
         const modelId = getCurrentModelId();
-        const modelLabelBase = getCurrentModelLabel();
-        const modelLabel = modelId ? labelForModel(modelId, modelLabelBase) : null;
         const thinking =
-            modelId &&
-            supportsThinkingForModel(modelId, modelLabel || modelLabelBase)
+            modelId && supportsThinkingForModel(modelId)
                 ? getCurrentThinkingOption()
                 : null;
 
@@ -1510,7 +1509,6 @@ export const initComposerController = (ctx: ComposerControllerContext): Composer
             text,
             attachments: attachments.map((attachment) => cloneAttachment(attachment)),
             model: modelId,
-            modelLabel,
             thinking,
         });
 
@@ -1614,14 +1612,10 @@ export const initComposerController = (ctx: ComposerControllerContext): Composer
             : [];
         const desiredModel = entry.model || null;
         const baseModelId = getCurrentModelId();
-        const baseModelLabel = getCurrentModelLabel();
         const targetModelId = desiredModel || baseModelId;
-        const targetModelLabel = desiredModel
-            ? entry.modelLabel || labelForModel(desiredModel, desiredModel)
-            : labelForModel(baseModelId, baseModelLabel);
         const desiredThinking =
             entry.thinking &&
-            supportsThinkingForModel(targetModelId, targetModelLabel)
+            supportsThinkingForModel(targetModelId)
                 ? entry.thinking
                 : null;
 

@@ -605,9 +605,8 @@ export const initQueueController = (ctx: QueueControllerContext): QueueControlle
         } = modelController;
         if (!entry) return resolveCurrentModelButtonValue() || "Select model";
         if (entry.model) {
-            return labelForModel(entry.model, entry.modelLabel || entry.model);
+            return labelForModel(entry.model, entry.model);
         }
-        if (entry.modelLabel) return entry.modelLabel;
         const currentModelId = getCurrentModelId();
         const currentModelLabel = getCurrentModelLabel();
         if (currentModelId) {
@@ -647,7 +646,7 @@ export const initQueueController = (ctx: QueueControllerContext): QueueControlle
     ) => {
         const entry = STATE.queue[index];
         if (!entry) return;
-        if (!modelController.supportsThinkingForModel(entry.model, entry.modelLabel)) {
+        if (!modelController.supportsThinkingForModel(entry.model)) {
             if (entry.thinking) {
                 entry.thinking = null;
                 scheduleSave();
@@ -675,8 +674,7 @@ export const initQueueController = (ctx: QueueControllerContext): QueueControlle
         if (!entry) return;
         const canonicalId = modelController.applyModelIdAlias(model.id);
         entry.model = canonicalId;
-        entry.modelLabel = model.label || canonicalId;
-        if (!modelController.supportsThinkingForModel(entry.model, entry.modelLabel)) {
+        if (!modelController.supportsThinkingForModel(entry.model)) {
             entry.thinking = null;
         }
         scheduleSave();

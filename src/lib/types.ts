@@ -20,7 +20,6 @@ export interface QueueEntry {
   text: string;
   attachments: Attachment[];
   model: string | null;
-  modelLabel: string | null;
   thinking: ThinkingLevel | null;
 }
 
@@ -39,7 +38,6 @@ export interface QueueModelDefinition {
   groupLabel?: string;
   order?: number;
   selected?: boolean;
-  modelLabel?: string;
   tiers?: string[];
   subscriptionLevel?: string;
   supportedModels?: string[];

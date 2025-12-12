@@ -313,22 +313,6 @@ export const initComposerController = (ctx: ComposerControllerContext): Composer
 
     const normalizeThinkingText = (value = "") => String(value || "").trim().toLowerCase();
 
-    const buildThinkingOptionLabelMap = (
-        options: ThinkingOption[],
-    ): Record<string, string> => {
-        const map: Record<string, string> = {};
-
-        options.forEach((option) => {
-            const key = String(option.id || "").toLowerCase();
-
-            if (!key) return;
-
-            map[key] = normalizeThinkingText(option.label);
-        });
-
-        return map;
-    };
-
     const resolveThinkingOptionFromText = (
         value = "",
         options: ThinkingOption[],
@@ -337,10 +321,25 @@ export const initComposerController = (ctx: ComposerControllerContext): Composer
 
         if (!normalized) return null;
 
-        const labelMap = buildThinkingOptionLabelMap(options);
+        for (const option of options) {
+            const id = String(option.id || "").toLowerCase();
 
-        for (const [id, label] of Object.entries(labelMap)) {
-            if (label && normalized.includes(label)) return id as ThinkingLevel;
+            if (!id) continue;
+
+            const fullLabel =
+                typeof option.fullLabel === "string"
+                    ? normalizeThinkingText(option.fullLabel)
+                    : "";
+
+            if (fullLabel && normalized.includes(fullLabel)) {
+                return id as ThinkingLevel;
+            }
+
+            const shortLabel = normalizeThinkingText(option.label);
+
+            if (shortLabel && normalized.includes(shortLabel)) {
+                return id as ThinkingLevel;
+            }
         }
 
         return null;

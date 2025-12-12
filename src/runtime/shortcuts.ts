@@ -63,6 +63,15 @@ export const initShortcuts = (ctx: ShortcutContext): ShortcutController => {
     const KEYBOARD_SHORTCUT_SECTION_LABEL = "Queue, models & thinking";
     const SHORTCUT_POPOVER_REFRESH_DELAYS = [0, 160, 360, 640];
 
+    const logThinking = (message: string, detail?: Record<string, unknown>) => {
+        const prefix = "[cq][shortcuts][thinking]";
+        if (detail && Object.keys(detail).length) {
+            console.info(prefix, message, detail);
+            return;
+        }
+        console.info(prefix, message);
+    };
+
     const shouldTreatThinkingAsModels = ctx.shortcutPreset === "thinking-models";
 
     const normalizeModelId = (value: unknown): string =>
@@ -781,6 +790,13 @@ export const initShortcuts = (ctx: ShortcutContext): ShortcutController => {
     const cycleThinkingSelection = async (direction: 1 | -1) => {
         const options = resolveThinkingOptionsForCurrentModel();
 
+        logThinking("cycle requested", {
+            direction,
+            optionCount: options.length,
+            currentModelId: ctx.getCurrentModelId?.() || null,
+            currentThinking: ctx.getCurrentThinkingOption?.() || null,
+        });
+
         if (!options.length) return;
 
         const currentOptionId = ctx.getCurrentThinkingOption?.();
@@ -800,6 +816,13 @@ export const initShortcuts = (ctx: ShortcutContext): ShortcutController => {
         if (!nextOption) return;
 
         const applied = await ctx.selectThinkingTimeOption(nextOption.id);
+
+        logThinking("cycle handled", {
+            direction,
+            applied,
+            nextOptionId: nextOption.id,
+            nextOptionLabel: nextOption.label,
+        });
 
         if (!applied) return;
 

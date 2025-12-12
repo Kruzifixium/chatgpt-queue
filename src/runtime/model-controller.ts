@@ -801,11 +801,11 @@ export const initModelController = (ctx: ModelControllerContext): ModelControlle
             !!document.querySelector('[data-testid="model-switcher"]')
         );
     };
-    const setModelSwitcherOpenState = (button: HTMLElement | null, shouldOpen = true) => {
-        if (!(button instanceof HTMLElement)) return false;
-        const desired = !!shouldOpen;
-        if (desired === isDropdownVisiblyOpen(button)) {
-            return true;
+	    const setModelSwitcherOpenState = (button: HTMLElement | null, shouldOpen = true) => {
+	        if (!(button instanceof HTMLElement)) return false;
+	        const desired = !!shouldOpen;
+	        if (desired === isDropdownVisiblyOpen(button)) {
+	            return true;
         }
         button.focus?.({ preventScroll: true });
         logModelDebug("setModelSwitcherOpenState:attempt", {
@@ -836,12 +836,48 @@ export const initModelController = (ctx: ModelControllerContext): ModelControlle
             );
             success = attempt();
         }
-        logModelDebug("setModelSwitcherOpenState:result", {
-            success,
-            desired,
-        });
-        return success;
-    };
+	        logModelDebug("setModelSwitcherOpenState:result", {
+	            success,
+	            desired,
+	        });
+	        return success;
+	    };
+
+	    const closeModelSwitcherDropdown = async (
+	        button: HTMLElement | null,
+	        attempts = 3,
+	    ): Promise<boolean> => {
+	        if (!(button instanceof HTMLElement)) return false;
+
+	        for (let i = 0; i < attempts; i += 1) {
+	            setModelSwitcherOpenState(button, false);
+
+	            await sleep(60);
+
+	            if (!isDropdownVisiblyOpen(button)) return true;
+
+	            document.dispatchEvent(
+	                new KeyboardEvent("keydown", {
+	                    bubbles: true,
+	                    cancelable: true,
+	                    key: "Escape",
+	                    code: "Escape",
+	                }),
+	            );
+
+	            await sleep(60);
+
+	            if (!isDropdownVisiblyOpen(button)) return true;
+
+	            button.click();
+
+	            await sleep(60);
+
+	            if (!isDropdownVisiblyOpen(button)) return true;
+	        }
+
+	        return !isDropdownVisiblyOpen(button);
+	    };
 
     const openModelSwitcherDropdown = (): boolean => {
         modelMenuController.close();
@@ -903,16 +939,16 @@ export const initModelController = (ctx: ModelControllerContext): ModelControlle
             menuId: menu.id || null,
         });
         let result: T | null = null;
-        try {
-            result = await operation(menu, button);
-        } finally {
-            if (!wasOpen && openedByUs) {
-                logModelDebug("useModelMenu:closing-menu");
-                setModelSwitcherOpenState(button, false);
-                restoreFocusIfAllowed(previousFocus, () => {
-                    const active = document.activeElement;
-                    if (!(active instanceof HTMLElement)) return true;
-                    if (active === button) return true;
+	        try {
+	            result = await operation(menu, button);
+	        } finally {
+	            if (!wasOpen && openedByUs) {
+	                logModelDebug("useModelMenu:closing-menu");
+	                await closeModelSwitcherDropdown(button);
+	                restoreFocusIfAllowed(previousFocus, () => {
+	                    const active = document.activeElement;
+	                    if (!(active instanceof HTMLElement)) return true;
+	                    if (active === button) return true;
                     if (active === document.body) return true;
                     return !!active.closest("[data-radix-menu-content]");
                 });

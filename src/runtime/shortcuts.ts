@@ -67,11 +67,84 @@ export const initShortcuts = (ctx: ShortcutContext): ShortcutController => {
         | { type: "model"; model: QueueModelDefinition }
         | { type: "thinking"; thinking: ThinkingOption };
 
-	    const resolveAvailableModels = (): QueueModelDefinition[] =>
-	        ctx
-	            .dedupeModelsForDisplay([...ctx.state.models])
-	            .filter((model) => isModelAllowedForPlan(model, ctx.userPlan))
-	            .sort((a, b) => ctx.resolveModelOrder(a) - ctx.resolveModelOrder(b));
+		    const resolveAvailableModels = (): QueueModelDefinition[] => {
+		        const deduped = ctx
+		            .dedupeModelsForDisplay([...ctx.state.models])
+		            .filter((model) => isModelAllowedForPlan(model, ctx.userPlan));
+
+		        const sectionOrder = Array.isArray(ctx.state.modelSections)
+		            ? ctx.state.modelSections
+		            : [];
+
+		        const groupMeta = ctx.state.modelGroups || {};
+
+		        const isLegacyGroup = (model: QueueModelDefinition): boolean => {
+		            const groupLabel = String(model.groupLabel || "")
+		                .trim()
+		                .toLowerCase();
+
+		            if (groupLabel === "legacy models") return true;
+
+		            const groupKey = String(model.group || "")
+		                .trim()
+		                .toLowerCase();
+
+		            if (groupKey.includes("legacy")) return true;
+
+		            return false;
+		        };
+
+		        const resolveKindRank = (model: QueueModelDefinition): number => {
+		            if (!model.group) return 0;
+
+		            if (isLegacyGroup(model)) return 2;
+
+		            return 1;
+		        };
+
+		        const resolveSectionRank = (model: QueueModelDefinition): number => {
+		            const name = String(model.section || "").trim();
+
+		            if (!name) return Number.MAX_SAFE_INTEGER;
+
+		            const index = sectionOrder.indexOf(name);
+
+		            if (index === -1) return Number.MAX_SAFE_INTEGER;
+
+		            return index;
+		        };
+
+		        const resolveGroupRank = (model: QueueModelDefinition): number => {
+		            if (!model.group) return Number.MAX_SAFE_INTEGER;
+
+		            const meta = groupMeta[model.group];
+
+		            if (meta && Number.isFinite(meta.order)) {
+		                return Number(meta.order);
+		            }
+
+		            return Number.MAX_SAFE_INTEGER;
+		        };
+
+		        return deduped.sort((a, b) => {
+		            const kindDiff = resolveKindRank(a) - resolveKindRank(b);
+
+		            if (kindDiff !== 0) return kindDiff;
+
+		            if (!a.group && !b.group) {
+		                const sectionDiff =
+		                    resolveSectionRank(a) - resolveSectionRank(b);
+
+		                if (sectionDiff !== 0) return sectionDiff;
+		            } else {
+		                const groupDiff = resolveGroupRank(a) - resolveGroupRank(b);
+
+		                if (groupDiff !== 0) return groupDiff;
+		            }
+
+		            return ctx.resolveModelOrder(a) - ctx.resolveModelOrder(b);
+		        });
+		    };
 
     const resolveModelShortcutTargets = (): ModelShortcutTarget[] => {
         const targets: ModelShortcutTarget[] = resolveAvailableModels().map((model) => ({

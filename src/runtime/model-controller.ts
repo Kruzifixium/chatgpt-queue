@@ -1,5 +1,5 @@
 import { createModelMenuController, MODEL_DROPDOWN_ID } from "../lib/models/menu";
-import { type UserPlan } from "../lib/constants/models";
+import { isPlanAtLeast, type UserPlan } from "../lib/constants/models";
 import type { QueueState } from "../lib/state";
 import type {
     QueueModelDefinition,
@@ -1748,16 +1748,26 @@ const readCurrentModelLabelFromHeader = () => {
             onSelect,
         }: { selectedModelId?: string | null; onSelect?: (model: QueueModelDefinition) => void } = {},
     ) => {
-        if (!(anchor instanceof HTMLElement)) return;
-        try {
-            const models = await ensureModelOptions();
-            if (!Array.isArray(models) || !models.length) return;
-            modelMenuController.toggle({
-                anchor,
-                models,
-                selectedModelId,
-                onSelect,
-            });
+	        if (!(anchor instanceof HTMLElement)) return;
+	        try {
+	            const models = await ensureModelOptions();
+	            if (!Array.isArray(models) || !models.length) return;
+
+	            const userPlan = detectUserPlan();
+
+	            const filteredModels = models.filter((model) =>
+	                isPlanAtLeast(userPlan, model.subscriptionLevel),
+	            );
+
+	            const modelsForDisplay =
+	                filteredModels.length > 0 ? filteredModels : models;
+
+	            modelMenuController.toggle({
+	                anchor,
+	                models: modelsForDisplay,
+	                selectedModelId,
+	                onSelect,
+	            });
         } catch (error) {
             console.warn("[cq] Failed to open model dropdown", error);
             modelMenuController.close();

@@ -1,5 +1,5 @@
 import { createModelMenuController, MODEL_DROPDOWN_ID } from "../lib/models/menu";
-import { STATIC_MODEL_DEFINITIONS, MODELS_WITH_THINKING_TIME_SUPPORT, type UserPlan } from "../lib/constants/models";
+import { MODELS_WITH_THINKING_TIME_SUPPORT, type UserPlan } from "../lib/constants/models";
 import type { QueueState } from "../lib/state";
 import type {
     QueueModelDefinition,
@@ -1569,7 +1569,6 @@ const readCurrentModelLabelFromHeader = () => {
         if (!shouldRefresh) return STATE.models;
 
         const forceRefresh = !!options.force;
-        let source: "dynamic" | "static" = "static";
         let definitions: QueueModelDefinition[] | null = null;
 
         if (forceRefresh || (!dynamicModelsCache && dynamicModelsAttemptCount < 4)) {
@@ -1577,15 +1576,17 @@ const readCurrentModelLabelFromHeader = () => {
 
             definitions = await ensureDynamicModels({ force: forceRefresh });
 
-            if (definitions) source = "dynamic";
         } else if (dynamicModelsCache) {
             definitions = dynamicModelsCache;
-            source = "dynamic";
         }
 
         if (!definitions) {
-            definitions = STATIC_MODEL_DEFINITIONS;
-            source = "static";
+            console.info("[cq][debug] ensureModelOptions:start", {
+                timestamp: Date.now(),
+                source: "dynamic-missing",
+                currentModelId,
+                forced: forceRefresh,
+            });
 
             if (
                 !forceRefresh &&
@@ -1599,11 +1600,13 @@ const readCurrentModelLabelFromHeader = () => {
                     void ensureModelOptions({ force: true });
                 }, 1800);
             }
+
+            return STATE.models;
         }
 
         console.info("[cq][debug] ensureModelOptions:start", {
             timestamp: Date.now(),
-            source,
+            source: "dynamic",
             currentModelId,
             forced: forceRefresh,
         });
@@ -1620,12 +1623,10 @@ const readCurrentModelLabelFromHeader = () => {
             definitions[0]?.id ||
             null;
 
-        if (source === "dynamic") {
-            logModelDebug("ensureModelOptions:using-dynamic", {
-                count: definitions.length,
-                preferredId,
-            });
-        }
+        logModelDebug("ensureModelOptions:using-dynamic", {
+            count: definitions.length,
+            preferredId,
+        });
 
         STATE.models = buildModelList(definitions, preferredId);
         syncModelMenuStructure(STATE.models);

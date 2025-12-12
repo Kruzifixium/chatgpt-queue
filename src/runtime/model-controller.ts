@@ -12,6 +12,7 @@ declare global {
     interface Window {
         __CQ_DEBUG_MODELS?: boolean;
         cqShowModelDebugPopup?: (models: QueueModelDefinition[]) => void;
+        cqForceDynamicModelsRefresh?: () => Promise<QueueModelDefinition[]>;
     }
 }
 
@@ -86,6 +87,10 @@ export const initModelController = (ctx: ModelControllerContext): ModelControlle
     let cachedUserPlan: UserPlan | null = null;
     let planDetectionObserver: MutationObserver | null = null;
 
+    let dynamicModelsAttemptCount = 0;
+    let dynamicModelsCache: QueueModelDefinition[] | null = null;
+    let dynamicModelsRetryScheduled = false;
+
     const MODEL_ID_ALIASES: Record<string, string> = {
         auto: "gpt-5-1",
         gpt5: "gpt-5-1",
@@ -142,6 +147,243 @@ export const initModelController = (ctx: ModelControllerContext): ModelControlle
         } catch (_) {
             /* ignored */
         }
+    };
+
+    interface ModelsResponseMessage {
+        type: "CQ_MODELS_RESPONSE";
+        requestId: string;
+        payload: unknown | null;
+        error?: string;
+    }
+
+    const isModelsResponseMessage = (
+        value: unknown,
+    ): value is ModelsResponseMessage => {
+        return Boolean(
+            value &&
+                typeof value === "object" &&
+                (value as { type?: unknown }).type === "CQ_MODELS_RESPONSE" &&
+                typeof (value as { requestId?: unknown }).requestId === "string",
+        );
+    };
+
+    const requestModelsPayloadFromPage = (
+        timeoutMs = 2500,
+    ): Promise<unknown | null> =>
+        new Promise((resolve) => {
+            const requestId = `cq-models-${Date.now()}-${Math.random()
+                .toString(16)
+                .slice(2)}`;
+
+            let settled = false;
+
+            const onMessage = (event: MessageEvent<unknown>) => {
+                if (event.source !== window) return;
+
+                if (!isModelsResponseMessage(event.data)) return;
+
+                if (event.data.requestId !== requestId) return;
+
+                settled = true;
+
+                window.removeEventListener("message", onMessage);
+
+                resolve(event.data.payload || null);
+            };
+
+            window.addEventListener("message", onMessage);
+
+            try {
+                window.postMessage({ type: "CQ_GET_MODELS", requestId }, "*");
+            } catch (_) {
+                settled = true;
+                window.removeEventListener("message", onMessage);
+                resolve(null);
+                return;
+            }
+
+            window.setTimeout(() => {
+                if (settled) return;
+
+                settled = true;
+
+                window.removeEventListener("message", onMessage);
+
+                resolve(null);
+            }, timeoutMs);
+        });
+
+    const resolveCategoriesFromPayload = (payload: unknown): unknown[] => {
+        if (!payload || typeof payload !== "object") return [];
+
+        const record = payload as Record<string, unknown>;
+
+        if (Array.isArray(record.categories)) return record.categories;
+
+        const data = record.data;
+
+        if (data && typeof data === "object") {
+            const nested = data as Record<string, unknown>;
+
+            if (Array.isArray(nested.categories)) return nested.categories;
+        }
+
+        return [];
+    };
+
+    const resolveModelsMapFromPayload = (
+        payload: unknown,
+    ): unknown => {
+        if (!payload || typeof payload !== "object") return null;
+
+        const record = payload as Record<string, unknown>;
+
+        if (record.models) return record.models;
+
+        const data = record.data;
+
+        if (data && typeof data === "object") {
+            const nested = data as Record<string, unknown>;
+
+            if (nested.models) return nested.models;
+        }
+
+        return null;
+    };
+
+    const deriveDynamicModelsFromPayload = (
+        payload: unknown,
+    ): QueueModelDefinition[] | null => {
+        const categories = resolveCategoriesFromPayload(payload);
+
+        const models: QueueModelDefinition[] = [];
+
+        categories.forEach((category, index) => {
+            if (!category || typeof category !== "object") return;
+
+            const cat = category as Record<string, unknown>;
+
+            const defaultModel =
+                typeof cat.defaultModel === "string" ? cat.defaultModel : null;
+
+            const supportedModels = Array.isArray(cat.supportedModels)
+                ? cat.supportedModels
+                : [];
+
+            const supportedFirst =
+                typeof supportedModels[0] === "string"
+                    ? (supportedModels[0] as string)
+                    : null;
+
+            const slug = defaultModel || supportedFirst;
+
+            if (!slug) return;
+
+            const label =
+                (typeof cat.label === "string" && cat.label.trim()) ||
+                (typeof cat.title === "string" && cat.title.trim()) ||
+                slug;
+
+            const description =
+                (typeof cat.tagline === "string" && cat.tagline.trim()) ||
+                (typeof cat.description === "string" && cat.description.trim()) ||
+                null;
+
+            const subcategory =
+                typeof cat.subcategory === "string" && cat.subcategory.trim()
+                    ? cat.subcategory.trim()
+                    : null;
+
+            const definition: QueueModelDefinition = {
+                id: slug,
+                label,
+                ...(description ? { description } : {}),
+                ...(subcategory
+                    ? {
+                          group: normalizeModelId(subcategory),
+                          groupLabel: subcategory,
+                      }
+                    : {}),
+                order: index,
+            };
+
+            models.push(definition);
+        });
+
+        if (models.length) return models;
+
+        const modelsMap = resolveModelsMapFromPayload(payload);
+
+        if (modelsMap instanceof Map) {
+            Array.from(modelsMap.entries()).forEach(([key, info], index) => {
+                if (typeof key !== "string" || !key.trim()) return;
+
+                const record = info as Record<string, unknown> | null;
+
+                const label =
+                    (typeof record?.title === "string" && record.title.trim()) ||
+                    key;
+
+                const description =
+                    typeof record?.description === "string"
+                        ? record.description
+                        : null;
+
+                models.push({
+                    id: key,
+                    label,
+                    ...(description ? { description } : {}),
+                    order: index,
+                });
+            });
+        } else if (modelsMap && typeof modelsMap === "object") {
+            Object.keys(modelsMap as Record<string, unknown>).forEach((key, index) => {
+                if (!key || !key.trim()) return;
+
+                models.push({
+                    id: key,
+                    label: key,
+                    order: index,
+                });
+            });
+        }
+
+        if (!models.length) return null;
+
+        return models;
+    };
+
+    const ensureDynamicModels = async (
+        options: { force?: boolean } = {},
+    ): Promise<QueueModelDefinition[] | null> => {
+        if (dynamicModelsCache && !options.force) return dynamicModelsCache;
+
+        const payload = await requestModelsPayloadFromPage();
+
+        if (!payload) {
+            logModelDebug("dynamic-models:no-payload");
+            return null;
+        }
+
+        const derived = deriveDynamicModelsFromPayload(payload);
+
+        if (!derived || derived.length < 2) {
+            logModelDebug("dynamic-models:empty", derived);
+            return null;
+        }
+
+        const deduped = dedupeModelsForDisplay(
+            derived.map((model, index) => ({
+                ...model,
+                order: Number.isFinite(model.order) ? Number(model.order) : index,
+            })),
+        );
+
+        if (!deduped.length) return null;
+
+        dynamicModelsCache = deduped;
+
+        return deduped;
     };
 
     const isElementVisible = (element: Element | null): element is HTMLElement => {
@@ -1296,12 +1538,13 @@ const readCurrentModelLabelFromHeader = () => {
             }, {});
     };
 
-    const buildStaticModelList = (
+    const buildModelList = (
+        definitions: QueueModelDefinition[],
         selectedId: string | null = null,
     ): QueueModelDefinition[] => {
         const normalizedSelected = normalizeModelId(selectedId || "");
         let hasSelection = false;
-        const models = STATIC_MODEL_DEFINITIONS.map((model, index) => {
+        const models = definitions.map((model, index) => {
             const normalizedId = normalizeModelId(model.id);
             const selected =
                 normalizedSelected !== "" && normalizedId === normalizedSelected;
@@ -1319,14 +1562,52 @@ const readCurrentModelLabelFromHeader = () => {
     };
 
     const ensureModelOptions = async (options: { force?: boolean } = {}) => {
-        const shouldRefresh = options.force || !STATE.models.length;
+        const shouldRefresh =
+            options.force ||
+            !STATE.models.length ||
+            (!dynamicModelsCache && dynamicModelsAttemptCount < 4);
         if (!shouldRefresh) return STATE.models;
+
+        const forceRefresh = !!options.force;
+        let source: "dynamic" | "static" = "static";
+        let definitions: QueueModelDefinition[] | null = null;
+
+        if (forceRefresh || (!dynamicModelsCache && dynamicModelsAttemptCount < 4)) {
+            dynamicModelsAttemptCount += 1;
+
+            definitions = await ensureDynamicModels({ force: forceRefresh });
+
+            if (definitions) source = "dynamic";
+        } else if (dynamicModelsCache) {
+            definitions = dynamicModelsCache;
+            source = "dynamic";
+        }
+
+        if (!definitions) {
+            definitions = STATIC_MODEL_DEFINITIONS;
+            source = "static";
+
+            if (
+                !forceRefresh &&
+                !dynamicModelsRetryScheduled &&
+                dynamicModelsAttemptCount < 4
+            ) {
+                dynamicModelsRetryScheduled = true;
+
+                window.setTimeout(() => {
+                    dynamicModelsRetryScheduled = false;
+                    void ensureModelOptions({ force: true });
+                }, 1800);
+            }
+        }
+
         console.info("[cq][debug] ensureModelOptions:start", {
             timestamp: Date.now(),
-            source: "static",
+            source,
             currentModelId,
-            forced: !!options.force,
+            forced: forceRefresh,
         });
+
         const previousSignature = JSON.stringify(
             STATE.models.map((model) => ({
                 id: model.id,
@@ -1336,9 +1617,17 @@ const readCurrentModelLabelFromHeader = () => {
         const preferredId =
             currentModelId ||
             STATE.models.find((model) => model.selected)?.id ||
-            STATIC_MODEL_DEFINITIONS[0]?.id ||
+            definitions[0]?.id ||
             null;
-        STATE.models = buildStaticModelList(preferredId);
+
+        if (source === "dynamic") {
+            logModelDebug("ensureModelOptions:using-dynamic", {
+                count: definitions.length,
+                preferredId,
+            });
+        }
+
+        STATE.models = buildModelList(definitions, preferredId);
         syncModelMenuStructure(STATE.models);
         const selectedModel =
             STATE.models.find((model) => model.selected) || STATE.models[0] || null;
@@ -1498,6 +1787,11 @@ const readCurrentModelLabelFromHeader = () => {
 
     window.cqShowModelDebugPopup = showModelDebugPopup;
 
+    window.cqForceDynamicModelsRefresh = async () => {
+        const models = await ensureModelOptions({ force: true });
+        return models;
+    };
+
     const getCurrentModelId = () => currentModelId;
 
     const getCurrentModelLabel = () => currentModelLabel;
@@ -1629,6 +1923,7 @@ const readCurrentModelLabelFromHeader = () => {
         modelMenuController.close();
         closeModelDebugPopup();
         window.cqShowModelDebugPopup = undefined;
+        window.cqForceDynamicModelsRefresh = undefined;
         disconnectPlanDetectionObserver();
     };
 

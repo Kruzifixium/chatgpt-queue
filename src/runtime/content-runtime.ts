@@ -651,7 +651,22 @@ class ContentRuntime {
 }
 
 export const bootstrapContent = () => {
+    const existing = (window as unknown as { __CQ_RUNTIME__?: unknown }).__CQ_RUNTIME__;
+
+    if (existing && typeof existing === "object") {
+        const maybeTeardown = (existing as { teardown?: () => void }).teardown;
+
+        if (typeof maybeTeardown === "function") {
+            try {
+                maybeTeardown();
+            } catch (_) {
+                /* ignored */
+            }
+        }
+    }
+
     const runtime = new ContentRuntime(createContentContext());
+    (window as unknown as { __CQ_RUNTIME__?: ContentRuntime }).__CQ_RUNTIME__ = runtime;
     runtime.start();
     return runtime;
 };

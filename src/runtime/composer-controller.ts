@@ -289,6 +289,15 @@ export const initComposerController = (ctx: ComposerControllerContext): Composer
     };
     let composerModelSelectionPending = false;
 
+    const logThinkingRead = (message: string, detail?: Record<string, unknown>) => {
+        const prefix = "[cq][thinking][read]";
+        if (detail && Object.keys(detail).length) {
+            console.info(prefix, message, detail);
+            return;
+        }
+        console.info(prefix, message);
+    };
+
     const normalizeThinkingOptionId = (
         value: unknown,
         options: ThinkingOption[],
@@ -388,25 +397,41 @@ export const initComposerController = (ctx: ComposerControllerContext): Composer
         if (!(button instanceof HTMLElement)) return null;
 
         const aria = button.getAttribute("aria-label") || "";
+        const title = button.getAttribute("title") || "";
+        const text = button.textContent || "";
+
+        logThinkingRead("probe chip", {
+            modelId,
+            aria,
+            title,
+            text,
+            optionIds: options.map((option) => option.id),
+        });
+
         let match = resolveThinkingOptionFromText(aria, options);
         if (match) {
             const normalized = normalizeThinkingOptionId(match, options);
             if (normalized) return normalized;
         }
 
-        const title = button.getAttribute("title") || "";
         match = resolveThinkingOptionFromText(title, options);
         if (match) {
             const normalized = normalizeThinkingOptionId(match, options);
             if (normalized) return normalized;
         }
 
-        const text = button.textContent || "";
         match = resolveThinkingOptionFromText(text, options);
         if (match) {
             const normalized = normalizeThinkingOptionId(match, options);
             if (normalized) return normalized;
         }
+
+        logThinkingRead("chip parse failed", {
+            modelId,
+            aria,
+            title,
+            text,
+        });
 
         return null;
     };

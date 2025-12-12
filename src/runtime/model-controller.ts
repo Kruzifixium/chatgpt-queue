@@ -1324,10 +1324,27 @@ export const initModelController = (ctx: ModelControllerContext): ModelControlle
         return Array.from(map.values());
     };
 
-const resolveModelOrder = (model: QueueModelDefinition): number =>
-    Number.isFinite(model?.order)
-        ? Number(model.order)
-        : Number.MAX_SAFE_INTEGER;
+	const isAutoModelDefinition = (model: QueueModelDefinition): boolean => {
+	    const label = String(model?.label || "").trim().toLowerCase();
+	    if (label === "auto") return true;
+
+	    const description = String(model?.description || "").trim().toLowerCase();
+	    if (description.includes("decides how long to think")) return true;
+
+	    return false;
+	};
+
+	const resolveModelOrder = (model: QueueModelDefinition): number => {
+	    const baseOrder = Number.isFinite(model?.order)
+	        ? Number(model.order)
+	        : Number.MAX_SAFE_INTEGER;
+
+	    if (isAutoModelDefinition(model)) {
+	        return baseOrder - 0.5;
+	    }
+
+	    return baseOrder;
+	};
 
 const KNOWN_MODEL_DESCRIPTIONS = [
     "Decides how long to think",

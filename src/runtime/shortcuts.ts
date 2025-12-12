@@ -1,18 +1,24 @@
 import { CQ_SELECTORS } from "./dom-adapters";
 import type { QueueState } from "../lib/state";
 import type { QueueStateChangeReason } from "../lib/state/events";
-import type {
-    KeyboardShortcutEntry,
-    QueueModelDefinition,
-    ShortcutKeyToken,
-    ShortcutPreset,
-    ThinkingLevel,
-    ThinkingOption,
-} from "../lib/types";
-import {
-    isModelAvailableForPlan,
-    type UserPlan,
-} from "../lib/constants/models";
+	import type {
+	    KeyboardShortcutEntry,
+	    QueueModelDefinition,
+	    ShortcutKeyToken,
+	    ShortcutPreset,
+	    ThinkingLevel,
+	    ThinkingOption,
+	} from "../lib/types";
+	import { isPlanAtLeast, type UserPlan } from "../lib/constants/models";
+
+	const isModelAllowedForPlan = (
+	    model: QueueModelDefinition | null | undefined,
+	    plan: UserPlan,
+	): boolean => {
+	    if (!model) return false;
+
+	    return isPlanAtLeast(plan, model.subscriptionLevel);
+	};
 
 export interface ShortcutContext {
     state: QueueState;
@@ -61,11 +67,11 @@ export const initShortcuts = (ctx: ShortcutContext): ShortcutController => {
         | { type: "model"; model: QueueModelDefinition }
         | { type: "thinking"; thinking: ThinkingOption };
 
-    const resolveAvailableModels = (): QueueModelDefinition[] =>
-        ctx
-            .dedupeModelsForDisplay([...ctx.state.models])
-            .filter((model) => isModelAvailableForPlan(model, ctx.userPlan))
-            .sort((a, b) => ctx.resolveModelOrder(a) - ctx.resolveModelOrder(b));
+	    const resolveAvailableModels = (): QueueModelDefinition[] =>
+	        ctx
+	            .dedupeModelsForDisplay([...ctx.state.models])
+	            .filter((model) => isModelAllowedForPlan(model, ctx.userPlan))
+	            .sort((a, b) => ctx.resolveModelOrder(a) - ctx.resolveModelOrder(b));
 
     const resolveModelShortcutTargets = (): ModelShortcutTarget[] => {
         const targets: ModelShortcutTarget[] = resolveAvailableModels().map((model) => ({

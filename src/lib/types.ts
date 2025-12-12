@@ -1,9 +1,17 @@
-export type ThinkingLevel = "light" | "standard" | "extended" | "heavy";
+export type ThinkingLevel =
+  | "light"
+  | "standard"
+  | "extended"
+  | "heavy"
+  | (string & {});
 
 export interface ThinkingOption {
   id: ThinkingLevel;
   label: string;
   digit?: string;
+  description?: string;
+  shortLabel?: string;
+  fullLabel?: string;
 }
 
 export interface Attachment {
@@ -27,6 +35,10 @@ export interface QueueModelDefinition {
   id: string;
   label: string;
   description?: string;
+  shortLabel?: string;
+  shorterLabel?: string;
+  headerLabel?: string;
+  renderHeaderType?: string;
   section?: string;
   group?: string;
   groupLabel?: string;
@@ -34,6 +46,10 @@ export interface QueueModelDefinition {
   selected?: boolean;
   modelLabel?: string;
   tiers?: string[];
+  subscriptionLevel?: string;
+  supportedModels?: string[];
+  thinkingEfforts?: ThinkingOption[];
+  configurableThinkingEffort?: boolean;
 }
 
 export interface QueueModelGroupMeta {

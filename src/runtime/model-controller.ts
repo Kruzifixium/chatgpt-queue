@@ -1,5 +1,5 @@
 import { createModelMenuController, MODEL_DROPDOWN_ID } from "../lib/models/menu";
-import { MODELS_WITH_THINKING_TIME_SUPPORT, type UserPlan } from "../lib/constants/models";
+import { type UserPlan } from "../lib/constants/models";
 import type { QueueState } from "../lib/state";
 import type {
     QueueModelDefinition,
@@ -91,14 +91,6 @@ export const initModelController = (ctx: ModelControllerContext): ModelControlle
     let dynamicModelsCache: QueueModelDefinition[] | null = null;
     let dynamicModelsRetryScheduled = false;
 
-    const MODEL_ID_ALIASES: Record<string, string> = {
-        auto: "gpt-5-1",
-        gpt5: "gpt-5-1",
-        "gpt-5": "gpt-5-1",
-        "gpt-5-mini": "gpt-5-t-mini",
-        "gpt5-mini": "gpt-5-t-mini",
-    };
-
     const normalizeModelId = (value: unknown): string =>
         String(value ?? "")
             .trim()
@@ -106,8 +98,7 @@ export const initModelController = (ctx: ModelControllerContext): ModelControlle
             .replace(/[^a-z0-9]+/g, "-");
 
     const applyModelIdAlias = (value: string | null | undefined): string => {
-        const normalized = normalizeModelId(value);
-        return MODEL_ID_ALIASES[normalized] || String(value ?? "");
+        return String(value ?? "");
     };
 
     const resolveModelElements = (): ModelElements => ({
@@ -119,10 +110,26 @@ export const initModelController = (ctx: ModelControllerContext): ModelControlle
         modelId: string | null | undefined,
         _label?: string | null,
     ): boolean => {
-        const canonical = modelId
-            ? normalizeModelId(applyModelIdAlias(modelId))
-            : "";
-        return MODELS_WITH_THINKING_TIME_SUPPORT.includes(canonical);
+        if (!modelId) return false;
+
+        const canonical = normalizeModelId(applyModelIdAlias(modelId));
+
+        const info =
+            STATE.models.find(
+                (model) => normalizeModelId(model.id) === canonical,
+            ) || null;
+
+        const efforts = info?.thinkingEfforts;
+
+        if (Array.isArray(efforts) && efforts.length) {
+            if (typeof info?.configurableThinkingEffort === "boolean") {
+                return info.configurableThinkingEffort;
+            }
+
+            return true;
+        }
+
+        return false;
     };
 
     const isModelDebugEnabled = (): boolean => {
@@ -256,6 +263,32 @@ export const initModelController = (ctx: ModelControllerContext): ModelControlle
     ): QueueModelDefinition[] | null => {
         const categories = resolveCategoriesFromPayload(payload);
 
+        const modelsMap = resolveModelsMapFromPayload(payload);
+
+        const modelsInfo = new Map<string, Record<string, unknown>>();
+
+        if (modelsMap instanceof Map) {
+            Array.from(modelsMap.entries()).forEach(([key, info]) => {
+                if (typeof key !== "string" || !key.trim()) return;
+
+                if (info && typeof info === "object") {
+                    modelsInfo.set(key, info as Record<string, unknown>);
+                } else {
+                    modelsInfo.set(key, {});
+                }
+            });
+        } else if (modelsMap && typeof modelsMap === "object") {
+            Object.entries(modelsMap as Record<string, unknown>).forEach(([key, info]) => {
+                if (!key || !key.trim()) return;
+
+                if (info && typeof info === "object") {
+                    modelsInfo.set(key, info as Record<string, unknown>);
+                } else {
+                    modelsInfo.set(key, {});
+                }
+            });
+        }
+
         const models: QueueModelDefinition[] = [];
 
         categories.forEach((category, index) => {
@@ -266,14 +299,15 @@ export const initModelController = (ctx: ModelControllerContext): ModelControlle
             const defaultModel =
                 typeof cat.defaultModel === "string" ? cat.defaultModel : null;
 
-            const supportedModels = Array.isArray(cat.supportedModels)
+            const supportedModelsRaw = Array.isArray(cat.supportedModels)
                 ? cat.supportedModels
                 : [];
 
-            const supportedFirst =
-                typeof supportedModels[0] === "string"
-                    ? (supportedModels[0] as string)
-                    : null;
+            const supportedModels = supportedModelsRaw.filter(
+                (value): value is string => typeof value === "string" && value.trim() !== "",
+            );
+
+            const supportedFirst = supportedModels[0] || null;
 
             const slug = defaultModel || supportedFirst;
 
@@ -284,25 +318,117 @@ export const initModelController = (ctx: ModelControllerContext): ModelControlle
                 (typeof cat.title === "string" && cat.title.trim()) ||
                 slug;
 
+            const shortLabel =
+                typeof cat.shortLabel === "string" ? cat.shortLabel.trim() : null;
+
+            const shorterLabel =
+                typeof cat.shorterLabel === "string" ? cat.shorterLabel.trim() : null;
+
+            const renderHeaderType =
+                typeof cat.renderHeaderType === "string"
+                    ? cat.renderHeaderType.trim()
+                    : null;
+
+            let headerLabel = label;
+
+            const lowerHeaderType = renderHeaderType?.toLowerCase() || "";
+
+            if (lowerHeaderType.includes("shorter") && shorterLabel) {
+                headerLabel = shorterLabel;
+            } else if (lowerHeaderType.includes("short") && shortLabel) {
+                headerLabel = shortLabel;
+            }
+
             const description =
                 (typeof cat.tagline === "string" && cat.tagline.trim()) ||
                 (typeof cat.description === "string" && cat.description.trim()) ||
                 null;
+
+            const subscriptionLevel =
+                typeof cat.subscriptionLevel === "string"
+                    ? cat.subscriptionLevel.trim()
+                    : null;
 
             const subcategory =
                 typeof cat.subcategory === "string" && cat.subcategory.trim()
                     ? cat.subcategory.trim()
                     : null;
 
+            const info = modelsInfo.get(slug) || {};
+
+            const configurableThinkingEffort =
+                typeof info.configurableThinkingEffort === "boolean"
+                    ? info.configurableThinkingEffort
+                    : null;
+
+            const thinkingEffortsRaw = Array.isArray(info.thinkingEfforts)
+                ? info.thinkingEfforts
+                : [];
+
+            const thinkingEfforts = thinkingEffortsRaw
+                .map((entry) => {
+                    if (!entry || typeof entry !== "object") return null;
+
+                    const record = entry as Record<string, unknown>;
+
+                    const id =
+                        typeof record.thinking_effort === "string"
+                            ? record.thinking_effort.trim()
+                            : "";
+
+                    if (!id) return null;
+
+                    const optionShortLabel =
+                        typeof record.short_label === "string"
+                            ? record.short_label.trim()
+                            : "";
+
+                    const optionFullLabel =
+                        typeof record.full_label === "string"
+                            ? record.full_label.trim()
+                            : "";
+
+                    const optionLabel =
+                        optionShortLabel ||
+                        optionFullLabel ||
+                        id;
+
+                    const optionDescription =
+                        typeof record.description === "string"
+                            ? record.description.trim()
+                            : undefined;
+
+                    return {
+                        id,
+                        label: optionLabel,
+                        ...(optionDescription ? { description: optionDescription } : {}),
+                        ...(optionShortLabel ? { shortLabel: optionShortLabel } : {}),
+                        ...(optionFullLabel ? { fullLabel: optionFullLabel } : {}),
+                    };
+                })
+                .filter(
+                    (value): value is NonNullable<typeof value> => value !== null,
+                );
+
             const definition: QueueModelDefinition = {
                 id: slug,
                 label,
                 ...(description ? { description } : {}),
+                ...(shortLabel ? { shortLabel } : {}),
+                ...(shorterLabel ? { shorterLabel } : {}),
+                ...(headerLabel ? { headerLabel } : {}),
+                ...(renderHeaderType ? { renderHeaderType } : {}),
+                ...(subscriptionLevel ? { subscriptionLevel } : {}),
+                ...(supportedModels.length ? { supportedModels } : {}),
                 ...(subcategory
                     ? {
                           group: normalizeModelId(subcategory),
                           groupLabel: subcategory,
                       }
+                    : {}),
+                ...(thinkingEfforts.length ? { thinkingEfforts } : {}),
+                ...(configurableThinkingEffort !== null
+                    ? { configurableThinkingEffort }
                     : {}),
                 order: index,
             };
@@ -312,45 +438,87 @@ export const initModelController = (ctx: ModelControllerContext): ModelControlle
 
         if (models.length) return models;
 
-        const modelsMap = resolveModelsMapFromPayload(payload);
+        if (!modelsInfo.size) return null;
 
-        if (modelsMap instanceof Map) {
-            Array.from(modelsMap.entries()).forEach(([key, info], index) => {
-                if (typeof key !== "string" || !key.trim()) return;
+        Array.from(modelsInfo.entries()).forEach(([key, info], index) => {
+            if (!key || !key.trim()) return;
 
-                const record = info as Record<string, unknown> | null;
+            const label =
+                (typeof info.title === "string" && info.title.trim()) ||
+                key;
 
-                const label =
-                    (typeof record?.title === "string" && record.title.trim()) ||
-                    key;
+            const description =
+                typeof info.description === "string"
+                    ? info.description.trim()
+                    : null;
 
-                const description =
-                    typeof record?.description === "string"
-                        ? record.description
-                        : null;
+            const configurableThinkingEffort =
+                typeof info.configurableThinkingEffort === "boolean"
+                    ? info.configurableThinkingEffort
+                    : null;
 
-                models.push({
-                    id: key,
-                    label,
-                    ...(description ? { description } : {}),
-                    order: index,
-                });
+            const thinkingEffortsRaw = Array.isArray(info.thinkingEfforts)
+                ? info.thinkingEfforts
+                : [];
+
+            const thinkingEfforts = thinkingEffortsRaw
+                .map((entry) => {
+                    if (!entry || typeof entry !== "object") return null;
+
+                    const record = entry as Record<string, unknown>;
+
+                    const id =
+                        typeof record.thinking_effort === "string"
+                            ? record.thinking_effort.trim()
+                            : "";
+
+                    if (!id) return null;
+
+                    const optionShortLabel =
+                        typeof record.short_label === "string"
+                            ? record.short_label.trim()
+                            : "";
+
+                    const optionFullLabel =
+                        typeof record.full_label === "string"
+                            ? record.full_label.trim()
+                            : "";
+
+                    const optionLabel =
+                        optionShortLabel ||
+                        optionFullLabel ||
+                        id;
+
+                    const optionDescription =
+                        typeof record.description === "string"
+                            ? record.description.trim()
+                            : undefined;
+
+                    return {
+                        id,
+                        label: optionLabel,
+                        ...(optionDescription ? { description: optionDescription } : {}),
+                        ...(optionShortLabel ? { shortLabel: optionShortLabel } : {}),
+                        ...(optionFullLabel ? { fullLabel: optionFullLabel } : {}),
+                    };
+                })
+                .filter(
+                    (value): value is NonNullable<typeof value> => value !== null,
+                );
+
+            models.push({
+                id: key,
+                label,
+                ...(description ? { description } : {}),
+                ...(thinkingEfforts.length ? { thinkingEfforts } : {}),
+                ...(configurableThinkingEffort !== null
+                    ? { configurableThinkingEffort }
+                    : {}),
+                order: index,
             });
-        } else if (modelsMap && typeof modelsMap === "object") {
-            Object.keys(modelsMap as Record<string, unknown>).forEach((key, index) => {
-                if (!key || !key.trim()) return;
+        });
 
-                models.push({
-                    id: key,
-                    label: key,
-                    order: index,
-                });
-            });
-        }
-
-        if (!models.length) return null;
-
-        return models;
+        return models.length ? models : null;
     };
 
     const ensureDynamicModels = async (
@@ -965,74 +1133,8 @@ export const initModelController = (ctx: ModelControllerContext): ModelControlle
         }
     };
 
-    const HEADER_LABEL_ALIASES: Array<{ test: (value: string) => boolean; display: string }> = [
-        {
-            test: (value) => /^5$/i.test(value),
-            display: "Auto",
-        },
-    ];
-
-    const applyHeaderLabelAliases = (label: string | null | undefined): string => {
-        const trimmed = String(label || "").trim();
-        if (!trimmed) return "";
-        const alias = HEADER_LABEL_ALIASES.find((entry) =>
-            entry.test(trimmed),
-        );
-        if (alias) return alias.display;
-        return trimmed;
-    };
-
-    const HEADER_LABEL_MODEL_MAP: Array<{
-        signature?: string;
-        modelId: string;
-        label: string;
-        test?: (value: string) => boolean;
-    }> = [
-        {
-            signature: "5.1 instant",
-            modelId: "gpt-5-1-instant",
-            label: "Instant",
-        },
-        {
-            signature: "5.1 thinking",
-            modelId: "gpt-5-1-thinking",
-            label: "Thinking",
-        },
-        {
-            signature: "5.1 auto",
-            modelId: "gpt-5-1",
-            label: "Auto",
-        },
-        {
-            signature: "5 instant",
-            modelId: "gpt-5-instant",
-            label: "GPT-5 Instant",
-        },
-        {
-            signature: "5 thinking mini",
-            modelId: "gpt-5-t-mini",
-            label: "GPT-5 Thinking mini",
-        },
-    ];
-
-    const findHeaderLabelModelOverride = (label: string | null | undefined): { id: string; label: string } | null => {
-        const signature = normalizeModelLabelSignature(label);
-        if (!signature) return null;
-        const entry = HEADER_LABEL_MODEL_MAP.find((item) => {
-            if (typeof item.test === "function") {
-                return item.test(signature);
-            }
-            if (item.signature) {
-                return item.signature === signature;
-            }
-            return false;
-        });
-        if (!entry) return null;
-        return {
-            id: entry.modelId,
-            label: entry.label ?? label ?? "",
-        };
-    };
+    const applyHeaderLabelAliases = (label: string | null | undefined): string =>
+        String(label || "").trim();
 
     const setCurrentModel = (id: string | null, label = "") => {
         const pendingId = id || null;
@@ -1050,13 +1152,15 @@ export const initModelController = (ctx: ModelControllerContext): ModelControlle
             lastLoggedCurrentModelLabel = pendingLabel;
         }
         currentModelId = id || null;
-        if (!id) {
-            currentModelLabel = label || "";
-            return;
-        }
-        const info = getModelById(id);
-        currentModelLabel = label || info?.label || currentModelLabel || id;
-    };
+	        if (!id) {
+	            currentModelLabel = label || "";
+	            return;
+	        }
+	        const info = getModelById(id);
+	        const displayLabel = buildDisplayLabel(info);
+	        currentModelLabel =
+	            displayLabel || label || info?.label || currentModelLabel || id;
+	    };
 
     const markModelSelected = (id: string, label = "") => {
         if (!id) return;
@@ -1111,27 +1215,31 @@ export const initModelController = (ctx: ModelControllerContext): ModelControlle
         );
     };
 
-    const buildDisplayLabel = (
-        info: QueueModelDefinition | null | undefined,
-    ): string | null => {
-        if (!info) return null;
-        const baseLabel = info.label || info.id || null;
-        if (!baseLabel) return null;
+	    const buildDisplayLabel = (
+	        info: QueueModelDefinition | null | undefined,
+	    ): string | null => {
+	        if (!info) return null;
 
-        const section = String(info.section || "").trim().toLowerCase();
-        const lowerLabel = baseLabel.toLowerCase();
+	        const headerType = String(info.renderHeaderType || "")
+	            .trim()
+	            .toLowerCase();
 
-        const needsPrefix =
-            section.startsWith("gpt-5.1") &&
-            !lowerLabel.includes("5.1") &&
-            !lowerLabel.includes("gpt");
+	        let candidate =
+	            info.headerLabel ||
+	            (headerType.includes("shorter") ? info.shorterLabel : null) ||
+	            (headerType.includes("short") ? info.shortLabel : null) ||
+	            info.label ||
+	            info.shorterLabel ||
+	            info.shortLabel ||
+	            info.id ||
+	            null;
 
-        if (needsPrefix) {
-            return `${info.section || "GPT-5.1"} ${baseLabel}`.trim();
-        }
+	        candidate = String(candidate || "").trim();
 
-        return baseLabel;
-    };
+	        if (!candidate) return null;
+
+	        return candidate;
+	    };
 
     const labelForModel = (id: string | null | undefined, fallback = ""): string => {
         const fallbackLabel = fallback || "";
@@ -1345,30 +1453,6 @@ const readCurrentModelLabelFromHeader = () => {
             label,
             signatureCount: signatures.length,
         });
-        const overrideMatch = findHeaderLabelModelOverride(label);
-        if (overrideMatch) {
-            lastSyncedHeaderLabelSignature = signatureKey;
-            const nextLabel = label || overrideMatch.label || "";
-            logModelSyncEvent("override-match", {
-                overrideId: overrideMatch.id,
-                overrideLabel: nextLabel || null,
-                signatureKey,
-            });
-            if (
-                normalizeModelId(overrideMatch.id) !==
-                    normalizeModelId(currentModelId) ||
-                (nextLabel &&
-                    nextLabel !== currentModelLabel)
-            ) {
-                markModelSelected(overrideMatch.id, nextLabel);
-                refreshControls();
-            } else {
-                logModelSyncEvent("override-match-unchanged", {
-                    overrideId: overrideMatch.id,
-                });
-            }
-            return;
-        }
         if (!signatures.length) {
             logModelSyncEvent("no-signatures", { label });
             return;

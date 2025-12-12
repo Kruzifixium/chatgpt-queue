@@ -6,16 +6,13 @@ import {
     createStorageManager,
     type PersistedQueueState,
 } from "../lib/storage-manager";
-import type {
-    QueueEntry,
-    QueueModelDefinition,
-    ShortcutPreset,
-    ThinkingLevel,
-} from "../lib/types";
-import {
-    THINKING_TIME_OPTIONS,
-    isThinkingLevelAvailableForPlan,
-} from "../lib/constants/models";
+	import type {
+	    QueueEntry,
+	    QueueModelDefinition,
+	    ShortcutPreset,
+	    ThinkingLevel,
+	    ThinkingOption,
+	} from "../lib/types";
 import { composer } from "./dom-adapters";
 import { initComposerController, type ComposerController } from "./composer-controller";
 import { initModelController, type ModelController } from "./model-controller";
@@ -28,17 +25,12 @@ type ShortcutHandles = ReturnType<typeof initShortcuts> | null;
 
 const MODEL_SHORTCUT_KEY_ORDER = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"];
 
-const THINKING_OPTION_ID_SET = new Set<ThinkingLevel>(
-    THINKING_TIME_OPTIONS.map((option) => option.id),
-);
-
-
 const normalizeThinkingOptionId = (value: unknown): ThinkingLevel | null => {
     if (typeof value !== "string") return null;
 
     const normalized = value.trim().toLowerCase();
 
-    if (!THINKING_OPTION_ID_SET.has(normalized as ThinkingLevel)) return null;
+    if (!normalized) return null;
 
     return normalized as ThinkingLevel;
 };
@@ -321,11 +313,11 @@ class ContentRuntime {
             pauseShortcutLabel: this.ctx.platform.pauseShortcutLabel,
         });
 
-        this.composerController = initComposerController({
-            state: this.ctx.state,
-            emitStateChange: this.ctx.emitStateChange,
-            saveState: this.saveState,
-            refreshControls: () => this.queueController?.refreshControls(),
+	        this.composerController = initComposerController({
+	            state: this.ctx.state,
+	            emitStateChange: this.ctx.emitStateChange,
+	            saveState: this.saveState,
+	            refreshControls: () => this.queueController?.refreshControls(),
             scheduleControlRefresh: () => this.queueController?.scheduleControlRefresh(),
             setPaused: this.queueController.setPaused,
             labelForModel: this.modelController.labelForModel,
@@ -340,11 +332,10 @@ class ContentRuntime {
             dispatchPointerAndMousePress: this.ctx.dispatchers.dispatchPointerAndMousePress,
             queueList: this.queueController.list,
             applyModelSelectionToEntry: this.queueController.applyModelSelectionToEntry,
-            setEntryThinkingOption: this.queueController.setEntryThinkingOption,
-            resolveQueueEntryThinkingLabel: this.queueController.resolveQueueEntryThinkingLabel,
-            addAttachmentsToEntry: this.queueController.addAttachmentsToEntry,
-            getUserPlan: this.modelController.detectUserPlan,
-        });
+	            setEntryThinkingOption: this.queueController.setEntryThinkingOption,
+	            resolveQueueEntryThinkingLabel: this.queueController.resolveQueueEntryThinkingLabel,
+	            addAttachmentsToEntry: this.queueController.addAttachmentsToEntry,
+	        });
 
         this.queueController.attachComposerController(this.composerController);
     }
@@ -369,25 +360,41 @@ class ContentRuntime {
         const queueComposerInput = async () =>
             this.composerController?.queueComposerInput() ?? false;
 
-        const queueFromComposer = async ({ hold = false } = {}) =>
-            this.composerController?.queueFromComposer({ hold }) ?? false;
+	        const queueFromComposer = async ({ hold = false } = {}) =>
+	            this.composerController?.queueFromComposer({ hold }) ?? false;
 
-        const detectedPlan = this.modelController.detectUserPlan();
-        const filteredThinkingOptions = THINKING_TIME_OPTIONS.filter((option) =>
-            isThinkingLevelAvailableForPlan(detectedPlan, option.id),
-        );
-        const thinkingShortcutOptions =
-            filteredThinkingOptions.length > 0
-                ? filteredThinkingOptions.map((option, index) => ({
-                      ...option,
-                      digit: String(index + 1),
-                  }))
-                : THINKING_TIME_OPTIONS;
+	        const detectedPlan = this.modelController.detectUserPlan();
 
-        this.shortcuts = initShortcuts({
-            state: this.ctx.state,
-            isApplePlatform: this.ctx.platform.isApplePlatform,
-            modelShortcutOrder: this.ctx.platform.modelShortcutKeyOrder,
+	        const normalizeModelId = (value: string | null | undefined) =>
+	            String(value || "").trim().toLowerCase();
+
+	        const resolveThinkingShortcutOptions = (): ThinkingOption[] => {
+	            const models = this.ctx.state.models || [];
+	            const currentModelId = this.modelController?.getCurrentModelId() || "";
+	            const normalizedCurrent = normalizeModelId(currentModelId);
+
+	            if (!normalizedCurrent) return [];
+
+	            const currentModel = models.find(
+	                (model) => normalizeModelId(model.id) === normalizedCurrent,
+	            );
+
+	            const options = currentModel?.thinkingEfforts || [];
+
+	            if (!options.length) return [];
+
+	            return options.map((option, index) => ({
+	                ...option,
+	                digit: String(index + 1),
+	            }));
+	        };
+
+	        const thinkingShortcutOptions = resolveThinkingShortcutOptions();
+
+	        this.shortcuts = initShortcuts({
+	            state: this.ctx.state,
+	            isApplePlatform: this.ctx.platform.isApplePlatform,
+	            modelShortcutOrder: this.ctx.platform.modelShortcutKeyOrder,
             thinkingOptions: thinkingShortcutOptions,
             shortcutPreset: this.ctx.state.shortcutPreset,
             userPlan: detectedPlan,

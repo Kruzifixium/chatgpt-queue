@@ -53,11 +53,10 @@ const composerController = initComposerController({
   dispatchPointerAndMousePress: dispatchPointer,
   queueList: queueController.list,
   applyModelSelectionToEntry: queueController.applyModelSelectionToEntry,
-  setEntryThinkingOption: queueController.setEntryThinkingOption,
-  resolveQueueEntryThinkingLabel: queueController.resolveQueueEntryThinkingLabel,
-  addAttachmentsToEntry: queueController.addAttachmentsToEntry,
-  getUserPlan: modelController.detectUserPlan,
-});
+	  setEntryThinkingOption: queueController.setEntryThinkingOption,
+	  resolveQueueEntryThinkingLabel: queueController.resolveQueueEntryThinkingLabel,
+	  addAttachmentsToEntry: queueController.addAttachmentsToEntry,
+	});
 
 queueController.attachComposerController(composerController);
 queueController.ensureMounted();

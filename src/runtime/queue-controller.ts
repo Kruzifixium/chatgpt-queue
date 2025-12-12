@@ -18,10 +18,6 @@ import type {
     ThinkingLevel,
     ThinkingOption,
 } from "../lib/types";
-import {
-    THINKING_TIME_OPTIONS,
-    isThinkingLevelAvailableForPlan,
-} from "../lib/constants/models";
 import { composer, CQ_SELECTORS, findEditor, isGenerating } from "./dom-adapters";
 import type { ComposerController } from "./composer-controller";
 import type { ModelController } from "./model-controller";
@@ -78,33 +74,8 @@ const CAN_USE_WEB_ANIMATIONS =
     typeof Element !== "undefined" &&
     typeof Element.prototype?.animate === "function";
 
-const THINKING_OPTION_MAP: Record<ThinkingLevel, ThinkingOption> =
-    THINKING_TIME_OPTIONS.reduce<Record<ThinkingLevel, ThinkingOption>>((map, option) => {
-        map[option.id] = option;
-        return map;
-    }, {} as Record<ThinkingLevel, ThinkingOption>);
-
 const DEFAULT_THINKING_BUTTON_LABEL = "Thinking level";
 const DEFAULT_THINKING_OPTION_LABEL = "Use current thinking";
-const THINKING_OPTION_ID_SET = new Set<ThinkingLevel>(
-    THINKING_TIME_OPTIONS.map((option) => option.id),
-);
-
-const normalizeThinkingOptionId = (value: unknown): ThinkingLevel | null => {
-    if (typeof value !== "string") return null;
-    const normalized = value.trim().toLowerCase();
-    if (!THINKING_OPTION_ID_SET.has(normalized as ThinkingLevel)) return null;
-    return normalized as ThinkingLevel;
-};
-
-const labelForThinkingOption = (
-    id: unknown,
-    fallback = DEFAULT_THINKING_OPTION_LABEL,
-): string => {
-    const normalized = normalizeThinkingOptionId(id);
-    if (!normalized) return fallback;
-    return THINKING_OPTION_MAP[normalized]?.label || fallback;
-};
 
 const formatFollowUpLabel = (count: number): string =>
     `${count} follow-up${count === 1 ? "" : "s"}`;
@@ -116,6 +87,55 @@ export const initQueueController = (ctx: QueueControllerContext): QueueControlle
         typeof ctx.getComposerController === "function"
             ? ctx.getComposerController() || null
             : null;
+
+    const resolveThinkingOptionsForModel = (
+        modelId: string | null | undefined,
+    ): ThinkingOption[] => {
+        if (!modelId) return [];
+
+        const canonical = modelController.normalizeModelId(modelId);
+
+        const info =
+            STATE.models.find(
+                (model) =>
+                    modelController.normalizeModelId(model.id) === canonical,
+            ) || null;
+
+        if (!info?.thinkingEfforts || !Array.isArray(info.thinkingEfforts)) {
+            return [];
+        }
+
+        return info.thinkingEfforts
+            .filter(
+                (option): option is ThinkingOption =>
+                    !!option &&
+                    typeof option.id === "string" &&
+                    typeof option.label === "string",
+            )
+            .map((option) => ({ ...option }));
+    };
+
+    const normalizeThinkingOptionId = (
+        value: unknown,
+        options: ThinkingOption[],
+    ): ThinkingLevel | null => {
+        if (typeof value !== "string") return null;
+
+        const normalized = value.trim().toLowerCase();
+
+        if (!normalized) return null;
+
+        if (
+            options.length &&
+            !options.some(
+                (option) => String(option.id).toLowerCase() === normalized,
+            )
+        ) {
+            return null;
+        }
+
+        return normalized as ThinkingLevel;
+    };
 
     document.getElementById("cq-ui")?.remove();
     document.getElementById("cq-dock")?.remove();
@@ -600,12 +620,25 @@ export const initQueueController = (ctx: QueueControllerContext): QueueControlle
     };
 
     const resolveQueueEntryThinkingLabel = (entry: QueueEntry): string => {
-        const normalized = normalizeThinkingOptionId(entry?.thinking);
+        const modelId = entry.model || modelController.getCurrentModelId();
+
+        const optionsSource = resolveThinkingOptionsForModel(modelId);
+
+        const normalized = normalizeThinkingOptionId(entry?.thinking, optionsSource);
+
         if (!normalized) return DEFAULT_THINKING_OPTION_LABEL;
-        if (normalized === "standard") return "Thinking";
-        const label = labelForThinkingOption(normalized, DEFAULT_THINKING_BUTTON_LABEL);
-        if (!label) return DEFAULT_THINKING_BUTTON_LABEL;
-        return `${label} thinking`;
+
+        const match = optionsSource.find(
+            (option) =>
+                String(option.id).toLowerCase() ===
+                String(normalized).toLowerCase(),
+        );
+
+        return (
+            match?.fullLabel ||
+            match?.label ||
+            DEFAULT_THINKING_BUTTON_LABEL
+        );
     };
 
     const setEntryThinkingOption = (
@@ -622,13 +655,11 @@ export const initQueueController = (ctx: QueueControllerContext): QueueControlle
             }
             return;
         }
-        const normalized = normalizeThinkingOptionId(value);
-        const plan = modelController.detectUserPlan();
-        const allowedValue =
-            normalized && isThinkingLevelAvailableForPlan(plan, normalized)
-                ? normalized
-                : null;
-        const nextValue = allowedValue || null;
+        const optionsSource = resolveThinkingOptionsForModel(entry.model);
+
+        const normalized = normalizeThinkingOptionId(value, optionsSource);
+
+        const nextValue = normalized || null;
         if (entry.thinking === nextValue) return;
         entry.thinking = nextValue;
         scheduleSave();

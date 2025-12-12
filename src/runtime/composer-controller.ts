@@ -12,12 +12,7 @@ import { enqueueQueueEntry } from "../lib/state/queue";
 import type { QueueState } from "../lib/state";
 import { sleep } from "../lib/utils";
 import { UI_CLASS } from "../lib/ui/classes";
-import type { Attachment, QueueEntry, QueueModelDefinition, ThinkingLevel } from "../lib/types";
-import {
-    THINKING_TIME_OPTIONS,
-    isThinkingLevelAvailableForPlan,
-    type UserPlan,
-} from "../lib/constants/models";
+import type { Attachment, QueueEntry, QueueModelDefinition, ThinkingLevel, ThinkingOption } from "../lib/types";
 import { SEL, composer, findEditor, findSendButton, isGenerating, isVisible, q } from "./dom-adapters";
 import type { ComposerElements, Emit } from "./types";
 
@@ -55,7 +50,6 @@ export interface ComposerControllerContext {
     ) => void;
     resolveQueueEntryThinkingLabel: (entry: QueueEntry) => string;
     addAttachmentsToEntry: (index: number, attachments: Attachment[]) => void;
-    getUserPlan: () => UserPlan;
 }
 
 export interface ComposerController {
@@ -184,9 +178,47 @@ const THINKING_OPTION_ICONS: Record<ThinkingLevel, string> = {
         </svg>`,
 };
 
-const THINKING_OPTION_ID_SET = new Set<ThinkingLevel>(
-    THINKING_TIME_OPTIONS.map((option) => option.id),
-);
+const normalizeModelId = (value: unknown): string =>
+    String(value ?? "")
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-");
+
+const resolveThinkingIconId = (
+    value: string | ThinkingLevel | null | undefined,
+): ThinkingLevel => {
+    const normalized = String(value || "").trim().toLowerCase();
+
+    if (normalized === "min") return "light";
+    if (normalized === "max") return "heavy";
+
+    return (normalized || "extended") as ThinkingLevel;
+};
+
+const resolveThinkingOptionsForModel = (
+    models: QueueModelDefinition[],
+    modelId: string | null | undefined,
+): ThinkingOption[] => {
+    if (!modelId) return [];
+
+    const canonical = normalizeModelId(modelId);
+
+    const info =
+        models.find((model) => normalizeModelId(model.id) === canonical) || null;
+
+    if (!info?.thinkingEfforts || !Array.isArray(info.thinkingEfforts)) {
+        return [];
+    }
+
+    return info.thinkingEfforts
+        .filter(
+            (option): option is ThinkingOption =>
+                !!option &&
+                typeof option.id === "string" &&
+                typeof option.label === "string",
+        )
+        .map((option) => ({ ...option }));
+};
 
 export const initComposerController = (ctx: ComposerControllerContext): ComposerController => {
     const {
@@ -211,12 +243,7 @@ export const initComposerController = (ctx: ComposerControllerContext): Composer
         setEntryThinkingOption,
         resolveQueueEntryThinkingLabel,
         addAttachmentsToEntry,
-        getUserPlan,
     } = ctx;
-
-    const resolveCurrentUserPlan = (): UserPlan => getUserPlan();
-    const planAllowsThinkingLevel = (level: ThinkingLevel): boolean =>
-        isThinkingLevelAvailableForPlan(resolveCurrentUserPlan(), level);
 
     let composerControlGroup: HTMLElement | null = null;
     let composerQueueButton: HTMLButtonElement | null = null;
@@ -245,29 +272,60 @@ export const initComposerController = (ctx: ComposerControllerContext): Composer
     };
     let composerModelSelectionPending = false;
 
-    const normalizeThinkingOptionId = (value: unknown): ThinkingLevel | null => {
+    const normalizeThinkingOptionId = (
+        value: unknown,
+        options: ThinkingOption[],
+    ): ThinkingLevel | null => {
         if (typeof value !== "string") return null;
+
         const normalized = value.trim().toLowerCase();
-        if (!THINKING_OPTION_ID_SET.has(normalized as ThinkingLevel)) return null;
+
+        if (!normalized) return null;
+
+        if (
+            options.length &&
+            !options.some(
+                (option) => String(option.id).toLowerCase() === normalized,
+            )
+        ) {
+            return null;
+        }
+
         return normalized as ThinkingLevel;
     };
 
     const normalizeThinkingText = (value = "") => String(value || "").trim().toLowerCase();
 
-    const THINKING_OPTION_LABEL_MAP: Record<ThinkingLevel, string> = THINKING_TIME_OPTIONS.reduce(
-        (map, option) => {
-            map[option.id] = normalizeThinkingText(option.label);
-            return map;
-        },
-        {} as Record<ThinkingLevel, string>,
-    );
+    const buildThinkingOptionLabelMap = (
+        options: ThinkingOption[],
+    ): Record<string, string> => {
+        const map: Record<string, string> = {};
 
-    const resolveThinkingOptionFromText = (value = ""): ThinkingLevel | null => {
+        options.forEach((option) => {
+            const key = String(option.id || "").toLowerCase();
+
+            if (!key) return;
+
+            map[key] = normalizeThinkingText(option.label);
+        });
+
+        return map;
+    };
+
+    const resolveThinkingOptionFromText = (
+        value = "",
+        options: ThinkingOption[],
+    ): ThinkingLevel | null => {
         const normalized = normalizeThinkingText(value);
+
         if (!normalized) return null;
-        for (const [id, label] of Object.entries(THINKING_OPTION_LABEL_MAP)) {
+
+        const labelMap = buildThinkingOptionLabelMap(options);
+
+        for (const [id, label] of Object.entries(labelMap)) {
             if (label && normalized.includes(label)) return id as ThinkingLevel;
         }
+
         return null;
     };
 
@@ -304,26 +362,36 @@ export const initComposerController = (ctx: ComposerControllerContext): Composer
     };
 
     const getCurrentThinkingOption = () => {
+        const modelId = getCurrentModelId();
+
+        const options = resolveThinkingOptionsForModel(STATE.models, modelId);
+
+        if (!options.length) return null;
+
         const button = findThinkingChipButton();
         if (!(button instanceof HTMLElement)) return null;
+
         const aria = button.getAttribute("aria-label") || "";
-        let match = resolveThinkingOptionFromText(aria);
+        let match = resolveThinkingOptionFromText(aria, options);
         if (match) {
-            const normalized = normalizeThinkingOptionId(match);
-            if (normalized && planAllowsThinkingLevel(normalized)) return normalized;
+            const normalized = normalizeThinkingOptionId(match, options);
+            if (normalized) return normalized;
         }
+
         const title = button.getAttribute("title") || "";
-        match = resolveThinkingOptionFromText(title);
+        match = resolveThinkingOptionFromText(title, options);
         if (match) {
-            const normalized = normalizeThinkingOptionId(match);
-            if (normalized && planAllowsThinkingLevel(normalized)) return normalized;
+            const normalized = normalizeThinkingOptionId(match, options);
+            if (normalized) return normalized;
         }
+
         const text = button.textContent || "";
-        match = resolveThinkingOptionFromText(text);
+        match = resolveThinkingOptionFromText(text, options);
         if (match) {
-            const normalized = normalizeThinkingOptionId(match);
-            if (normalized && planAllowsThinkingLevel(normalized)) return normalized;
+            const normalized = normalizeThinkingOptionId(match, options);
+            if (normalized) return normalized;
         }
+
         return null;
     };
 
@@ -386,9 +454,19 @@ export const initComposerController = (ctx: ComposerControllerContext): Composer
     const findThinkingMenuItem = (
         menu: HTMLElement,
         optionId: ThinkingLevel,
+        optionsSource: ThinkingOption[],
     ): HTMLElement | null => {
         if (!(menu instanceof HTMLElement)) return null;
-        const desired = THINKING_OPTION_LABEL_MAP[optionId];
+        const desiredOption = optionsSource.find(
+            (option) =>
+                String(option.id).toLowerCase() ===
+                String(optionId).toLowerCase(),
+        );
+
+        const desired = desiredOption
+            ? normalizeThinkingText(desiredOption.label)
+            : "";
+
         if (!desired) return null;
         const items = menu.querySelectorAll('[role="menuitemradio"]');
         for (const item of items) {
@@ -400,10 +478,25 @@ export const initComposerController = (ctx: ComposerControllerContext): Composer
     };
 
     const selectThinkingTimeOption = async (optionId: ThinkingLevel): Promise<boolean> => {
-        if (!THINKING_OPTION_LABEL_MAP[optionId]) return false;
-        if (!planAllowsThinkingLevel(optionId)) return false;
+        const currentModelId = getCurrentModelId();
+
+        const optionsSource = resolveThinkingOptionsForModel(
+            STATE.models,
+            currentModelId,
+        );
+
+        if (
+            !optionsSource.some(
+                (option) =>
+                    String(option.id).toLowerCase() ===
+                    String(optionId).toLowerCase(),
+            )
+        ) {
+            return false;
+        }
+
         const result = await useThinkingMenu(async (menu) => {
-            const item = findThinkingMenuItem(menu, optionId);
+            const item = findThinkingMenuItem(menu, optionId, optionsSource);
             if (!item) return false;
             activateMenuItem(item);
             return true;
@@ -581,27 +674,33 @@ export const initComposerController = (ctx: ComposerControllerContext): Composer
         heading.className = "__menu-label";
         heading.textContent = "Thinking time";
         group.appendChild(heading);
-        let normalizedSelected =
-            normalizeThinkingOptionId(selectedId) ||
-            normalizeThinkingOptionId(getCurrentThinkingOption());
-        const allowedOptions = THINKING_TIME_OPTIONS.filter((option) =>
-            planAllowsThinkingLevel(option.id),
+        const currentModelId = getCurrentModelId();
+
+        const optionsSource = resolveThinkingOptionsForModel(
+            STATE.models,
+            currentModelId,
         );
-        const optionsSource = allowedOptions.length ? allowedOptions : THINKING_TIME_OPTIONS;
+
+        let normalizedSelected =
+            normalizeThinkingOptionId(selectedId, optionsSource) ||
+            normalizeThinkingOptionId(
+                getCurrentThinkingOption(),
+                optionsSource,
+            );
         if (
             normalizedSelected &&
             !optionsSource.some((option) => option.id === normalizedSelected)
         ) {
             normalizedSelected = null;
         }
-        const options = optionsSource.map((option) => ({
-            id: option.id,
-            label: option.label,
-            icon: THINKING_OPTION_ICONS[option.id],
-        }));
+	        const options = optionsSource.map((option) => ({
+	            id: option.id,
+	            label: option.label,
+	            icon: THINKING_OPTION_ICONS[resolveThinkingIconId(option.id)],
+	        }));
         options.forEach((option) => {
             const selected =
-                normalizeThinkingOptionId(option.id) === normalizedSelected;
+                normalizeThinkingOptionId(option.id, optionsSource) === normalizedSelected;
             const item = document.createElement("div");
             item.className = "group __menu-item hoverable";
             item.dataset.state = selected ? "checked" : "unchecked";
@@ -715,17 +814,40 @@ export const initComposerController = (ctx: ComposerControllerContext): Composer
         registerThinkingDropdownCleanup(window, "scroll", handleViewportChange, true);
     };
 
-    const createQueueEntryThinkingPill = (
-        entry: QueueEntry | null | undefined,
-        index: number,
-    ): HTMLElement | null => {
-        if (!entry) return null;
-        if (!supportsThinkingForModel(entry.model, entry.modelLabel)) return null;
-        const container = document.createElement("div");
-        container.className = "__composer-pill-composite group relative";
-        container.classList.add(UI_CLASS.rowThinking);
-        container.dataset.entryIndex = String(index);
-        const removeBtn = document.createElement("button");
+	    const createQueueEntryThinkingPill = (
+	        entry: QueueEntry | null | undefined,
+	        index: number,
+	    ): HTMLElement | null => {
+	        if (!entry) return null;
+	        if (!supportsThinkingForModel(entry.model, entry.modelLabel)) return null;
+
+	        const resolveAutoModelSelection = (): QueueModelDefinition | null => {
+	            const models = STATE.models || [];
+
+	            const autoModel =
+	                models.find(
+	                    (model) =>
+	                        normalizeModelId(model.label || model.id) === "auto",
+	                ) || null;
+
+	            if (autoModel) return autoModel;
+
+	            return (
+	                models.find((model) => model.selected) ||
+	                models.find(
+	                    (model) =>
+	                        normalizeModelId(model.id) ===
+	                        normalizeModelId(getCurrentModelId()),
+	                ) ||
+	                null
+	            );
+	        };
+
+	        const container = document.createElement("div");
+	        container.className = "__composer-pill-composite group relative";
+	        container.classList.add(UI_CLASS.rowThinking);
+	        container.dataset.entryIndex = String(index);
+	        const removeBtn = document.createElement("button");
         removeBtn.type = "button";
         removeBtn.className = "__composer-pill-remove";
         removeBtn.classList.add(UI_CLASS.rowThinkingRemove);
@@ -750,7 +872,22 @@ export const initComposerController = (ctx: ComposerControllerContext): Composer
             event.preventDefault();
             event.stopPropagation();
             setEntryThinkingOption(index, "");
-            applyModelSelectionToEntry(index, { id: "auto", label: "Auto" });
+
+            const autoModel = resolveAutoModelSelection();
+
+            if (autoModel) {
+                applyModelSelectionToEntry(index, autoModel);
+                return;
+            }
+
+            const fallbackModelId = getCurrentModelId();
+
+            if (!fallbackModelId) return;
+
+            applyModelSelectionToEntry(index, {
+                id: fallbackModelId,
+                label: getCurrentModelLabel() || fallbackModelId,
+            });
         });
         const pillButton = document.createElement("button");
         pillButton.type = "button";
@@ -765,12 +902,11 @@ export const initComposerController = (ctx: ComposerControllerContext): Composer
             "Choose thinking level for this follow-up",
         );
         pillButton.title = "Choose thinking level";
-        const icon = document.createElement("div");
-        icon.className = "__composer-pill-icon";
-        const iconId: ThinkingLevel =
-            (entry.thinking || "extended") as ThinkingLevel;
-        icon.innerHTML =
-            THINKING_OPTION_ICONS[iconId] || THINKING_OPTION_ICONS.extended;
+	        const icon = document.createElement("div");
+	        icon.className = "__composer-pill-icon";
+	        const iconId = resolveThinkingIconId(entry.thinking || "extended");
+	        icon.innerHTML =
+	            THINKING_OPTION_ICONS[iconId] || THINKING_OPTION_ICONS.extended;
         const labelSpan = document.createElement("span");
         labelSpan.className = "max-w-40 truncate [[data-collapse-labels]_&]:sr-only";
         labelSpan.textContent = resolveQueueEntryThinkingLabel(entry);

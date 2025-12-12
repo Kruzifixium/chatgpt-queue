@@ -1,9 +1,4 @@
-export type ThinkingLevel =
-  | "light"
-  | "standard"
-  | "extended"
-  | "heavy"
-  | (string & {});
+export type ThinkingLevel = string;
 
 export interface ThinkingOption {
   id: ThinkingLevel;

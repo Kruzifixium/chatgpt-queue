@@ -91,8 +91,8 @@ export interface ComposerController {
 
 const THINKING_DROPDOWN_ID = "cq-thinking-dropdown";
 
-const THINKING_OPTION_ICONS: Record<ThinkingLevel, string> = {
-    light: `
+const THINKING_OPTION_ICONS = {
+    low: `
         <svg
           width="20"
           height="20"
@@ -116,7 +116,7 @@ const THINKING_OPTION_ICONS: Record<ThinkingLevel, string> = {
             d="M16.585 10C16.585 6.3632 13.6368 3.41504 10 3.41504C6.3632 3.41504 3.41504 6.3632 3.41504 10C3.41504 13.6368 6.3632 16.585 10 16.585C13.6368 16.585 16.585 13.6368 16.585 10ZM17.915 10C17.915 14.3713 14.3713 17.915 10 17.915C5.62867 17.915 2.08496 14.3713 2.08496 10C2.08496 5.62867 5.62867 2.08496 10 2.08496C14.3713 2.08496 17.915 5.62867 17.915 10Z"
           ></path>
         </svg>`,
-    standard: `
+    medium: `
         <svg
           width="20"
           height="20"
@@ -140,7 +140,7 @@ const THINKING_OPTION_ICONS: Record<ThinkingLevel, string> = {
             d="M16.585 10C16.585 6.3632 13.6368 3.41504 10 3.41504C6.3632 3.41504 3.41504 6.3632 3.41504 10C3.41504 13.6368 6.3632 16.585 10 16.585C13.6368 16.585 16.585 13.6368 16.585 10ZM17.915 10C17.915 14.3713 14.3713 17.915 10 17.915C5.62867 17.915 2.08496 14.3713 2.08496 10C2.08496 5.62867 5.62867 2.08496 10 2.08496C14.3713 2.08496 17.915 5.62867 17.915 10Z"
           ></path>
         </svg>`,
-    extended: `
+    high: `
         <svg
           width="20"
           height="20"
@@ -158,7 +158,7 @@ const THINKING_OPTION_ICONS: Record<ThinkingLevel, string> = {
             d="M16.585 10C16.585 6.3632 13.6368 3.41504 10 3.41504C6.3632 3.41504 3.41504 6.3632 3.41504 10C3.41504 13.6368 6.3632 16.585 10 16.585C13.6368 16.585 16.585 13.6368 16.585 10ZM17.915 10C17.915 14.3713 14.3713 17.915 10 17.915C5.62867 17.915 2.08496 14.3713 2.08496 10C2.08496 5.62867 5.62867 2.08496 10 2.08496C14.3713 2.08496 17.915 5.62867 17.915 10Z"
           ></path>
         </svg>`,
-    heavy: `
+    max: `
         <svg
           width="20"
           height="20"
@@ -176,7 +176,9 @@ const THINKING_OPTION_ICONS: Record<ThinkingLevel, string> = {
             d="M16.585 10C16.585 6.3632 13.6368 3.41504 10 3.41504C6.3632 3.41504 3.41504 6.3632 3.41504 10C3.41504 13.6368 6.3632 16.585 10 16.585C13.6368 16.585 16.585 13.6368 16.585 10ZM17.915 10C17.915 14.3713 14.3713 17.915 10 17.915C5.62867 17.915 2.08496 14.3713 2.08496 10C2.08496 5.62867 5.62867 2.08496 10 2.08496C14.3713 2.08496 17.915 5.62867 17.915 10Z"
           ></path>
         </svg>`,
-};
+} as const;
+
+type ThinkingIconKey = keyof typeof THINKING_OPTION_ICONS;
 
 const normalizeModelId = (value: unknown): string =>
     String(value ?? "")
@@ -184,15 +186,30 @@ const normalizeModelId = (value: unknown): string =>
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, "-");
 
-const resolveThinkingIconId = (
+const resolveThinkingIconKey = (
     value: string | ThinkingLevel | null | undefined,
-): ThinkingLevel => {
+    index: number,
+    options: ThinkingOption[],
+): ThinkingIconKey => {
     const normalized = String(value || "").trim().toLowerCase();
 
-    if (normalized === "min") return "light";
-    if (normalized === "max") return "heavy";
+    if (normalized.includes("min") || normalized.includes("light")) return "low";
 
-    return (normalized || "extended") as ThinkingLevel;
+    if (normalized.includes("max") || normalized.includes("heavy")) return "max";
+
+    if (normalized.includes("standard")) return "medium";
+
+    if (normalized.includes("extended")) return "high";
+
+    if (!Number.isFinite(index) || index < 0) return "medium";
+
+    if (index === 0) return "low";
+
+    if (index === 1) return options.length > 2 ? "medium" : "high";
+
+    if (index === 2) return options.length > 3 ? "high" : "max";
+
+    return "max";
 };
 
 const resolveThinkingOptionsForModel = (
@@ -693,11 +710,13 @@ export const initComposerController = (ctx: ComposerControllerContext): Composer
         ) {
             normalizedSelected = null;
         }
-	        const options = optionsSource.map((option) => ({
-	            id: option.id,
-	            label: option.label,
-	            icon: THINKING_OPTION_ICONS[resolveThinkingIconId(option.id)],
-	        }));
+        const options = optionsSource.map((option, index) => ({
+            id: option.id,
+            label: option.label,
+            icon: THINKING_OPTION_ICONS[
+                resolveThinkingIconKey(option.id, index, optionsSource)
+            ],
+        }));
         options.forEach((option) => {
             const selected =
                 normalizeThinkingOptionId(option.id, optionsSource) === normalizedSelected;
@@ -901,12 +920,27 @@ export const initComposerController = (ctx: ComposerControllerContext): Composer
             "aria-label",
             "Choose thinking level for this follow-up",
         );
-        pillButton.title = "Choose thinking level";
+	        pillButton.title = "Choose thinking level";
 	        const icon = document.createElement("div");
 	        icon.className = "__composer-pill-icon";
-	        const iconId = resolveThinkingIconId(entry.thinking || "extended");
+
+	        const iconOptions = resolveThinkingOptionsForModel(
+	            STATE.models,
+	            entry.model || getCurrentModelId(),
+	        );
+	        const iconIndex = iconOptions.findIndex(
+	            (option) =>
+	                String(option.id).toLowerCase() ===
+	                String(entry.thinking || "").toLowerCase(),
+	        );
+	        const iconKey = resolveThinkingIconKey(
+	            entry.thinking,
+	            iconIndex,
+	            iconOptions,
+	        );
+
 	        icon.innerHTML =
-	            THINKING_OPTION_ICONS[iconId] || THINKING_OPTION_ICONS.extended;
+	            THINKING_OPTION_ICONS[iconKey] || THINKING_OPTION_ICONS.medium;
         const labelSpan = document.createElement("span");
         labelSpan.className = "max-w-40 truncate [[data-collapse-labels]_&]:sr-only";
         labelSpan.textContent = resolveQueueEntryThinkingLabel(entry);

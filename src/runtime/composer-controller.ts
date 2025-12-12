@@ -353,7 +353,15 @@ export const initComposerController = (ctx: ComposerControllerContext): Composer
         return null;
     };
 
+    const isInDocument = (el: Element | null | undefined): el is Element =>
+        !!(el && el.ownerDocument && el.ownerDocument.contains(el));
+
+    let cachedThinkingChip: HTMLButtonElement | null = null;
+    const probedPills = new WeakSet<HTMLButtonElement>();
+
     const findThinkingChipButton = (): HTMLButtonElement | null => {
+        if (isInDocument(cachedThinkingChip)) return cachedThinkingChip;
+
         const selector = "button.__composer-pill";
         const scopes: Array<Document | Element> = [];
         const root = composer();
@@ -378,7 +386,8 @@ export const initComposerController = (ctx: ComposerControllerContext): Composer
 
                 if (!isVisible(button)) continue;
 
-                return button;
+                cachedThinkingChip = button;
+                return cachedThinkingChip;
             }
         }
 
@@ -448,6 +457,35 @@ export const initComposerController = (ctx: ComposerControllerContext): Composer
 
     const isThinkingMenuOpen = (): boolean => !!findThinkingMenuRoot();
 
+    const locateThinkingChipButton = async (): Promise<HTMLButtonElement | null> => {
+        const direct = findThinkingChipButton();
+        if (direct) return direct;
+
+        const pills = Array.from(
+            document.querySelectorAll<HTMLButtonElement>("button.__composer-pill"),
+        ).filter(isVisible);
+
+        for (const pill of pills) {
+            if (probedPills.has(pill)) continue;
+            probedPills.add(pill);
+            const wasOpen = isThinkingMenuOpen();
+            if (!wasOpen) {
+                dispatchPointerAndMousePress(pill);
+            }
+            const menu = wasOpen ? findThinkingMenuRoot() : await waitForThinkingMenu(300);
+            const isThinking = !!menu;
+            if (!wasOpen && isThinkingMenuOpen()) {
+                pill.click();
+            }
+            if (isThinking) {
+                cachedThinkingChip = pill;
+                return pill;
+            }
+        }
+
+        return null;
+    };
+
     const waitForThinkingMenu = (timeoutMs = 1200): Promise<HTMLElement | null> =>
         new Promise<HTMLElement | null>((resolve) => {
             const start = performance.now();
@@ -469,7 +507,7 @@ export const initComposerController = (ctx: ComposerControllerContext): Composer
     const useThinkingMenu = async <T>(
         operation: (menu: HTMLElement, button: HTMLButtonElement) => Promise<T> | T,
     ): Promise<T | null> => {
-        const button = findThinkingChipButton();
+        const button = (await locateThinkingChipButton()) || findThinkingChipButton();
         if (!(button instanceof HTMLElement)) return null;
         const wasOpen = isThinkingMenuOpen();
         if (!wasOpen) {

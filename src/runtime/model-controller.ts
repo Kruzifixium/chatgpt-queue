@@ -60,7 +60,6 @@ export interface ModelController {
 
 const MODEL_BUTTON_FALLBACK_LABEL = "Detecting…";
 const HEADER_MODEL_SYNC_DEBOUNCE_MS = 150;
-const HEADER_LABEL_SEPARATORS = ["·", "|", "/", "-", "–", "—", "·", ":"];
 
 export const initModelController = (ctx: ModelControllerContext): ModelController => {
     const {
@@ -78,7 +77,7 @@ export const initModelController = (ctx: ModelControllerContext): ModelControlle
     let observedModelSwitcherButton: HTMLButtonElement | null = null;
     let headerModelSyncTimer = 0;
     let headerModelSyncInFlight = false;
-    let lastSyncedHeaderLabelSignature = "";
+    let lastSyncedHeaderLabel = "";
     let lastLoggedMarkModelId: string | null = null;
     let lastLoggedMarkModelLabel = "";
     let lastLoggedCurrentModelId: string | null = "__unset__";
@@ -974,150 +973,42 @@ export const initModelController = (ctx: ModelControllerContext): ModelControlle
         return !!result;
     };
 
-    const normalizeModelLabelSignature = (value: unknown): string =>
-        String(value || "")
-            .replace(/chatgpt/gi, "")
-            .replace(/[•·|/:\-–—]+/g, " ")
-            .replace(/\s+/g, " ")
-            .trim()
-            .toLowerCase();
+    const normalizeHeaderLabel = (value: unknown): string =>
+        String(value ?? "").trim();
 
-    const extractHeaderLabelSignatures = (label: string | null | undefined): string[] => {
-        const signatures = new Set<string>();
-        const base = normalizeModelLabelSignature(label);
-        if (base) signatures.add(base);
-        const safeLabel = String(label ?? "");
-        const parts = [safeLabel];
-        HEADER_LABEL_SEPARATORS.forEach((sep) => {
-            safeLabel.split(sep).forEach((part) => parts.push(part));
-        });
-        parts.forEach((part) => {
-            const sig = normalizeModelLabelSignature(part);
-            if (sig) signatures.add(sig);
-        });
-        return Array.from(signatures);
-    };
-
-    const tokenizeSignature = (signature: string | null | undefined): string[] => {
-        if (!signature) return [];
-        return signature
-            .split(" ")
-            .map((token) => token.trim())
-            .filter(Boolean);
-    };
-
-    const collectDigitsFromValue = (value: unknown): string[] => {
-        if (!value) return [];
-        return (String(value).match(/\d+/g) || []).map((digit) => digit.trim()).filter(Boolean);
-    };
-
-    interface ModelSignatureMeta {
-        labelSignature: string;
-        descriptionSignature: string;
-        idSignature: string;
-        tokens: Set<string>;
-        digits: Set<string>;
-    }
-
-    const buildModelSignatureMeta = (model: QueueModelDefinition): ModelSignatureMeta => {
-        const labelSignature = normalizeModelLabelSignature(model?.label);
-        const descriptionSignature = normalizeModelLabelSignature(model?.description);
-        const idSignature = normalizeModelLabelSignature(model?.id);
-        const tokens = new Set<string>();
-        [labelSignature, descriptionSignature, idSignature].forEach((signature) => {
-            tokenizeSignature(signature).forEach((token) => tokens.add(token));
-        });
-        const digits = new Set<string>();
-        [labelSignature, descriptionSignature, idSignature, model?.id].forEach((signature) => {
-            collectDigitsFromValue(signature).forEach((digit) => digits.add(digit));
-        });
-        return {
-            labelSignature,
-            descriptionSignature,
-            idSignature,
-            tokens,
-            digits,
-        };
-    };
-
-    const scoreModelSignatureMatch = (
-        signatures: string[],
-        headerTokensList: string[][],
-        headerDigits: Set<string>,
-        meta: ModelSignatureMeta,
-    ): number => {
-        if (!meta) return 0;
-        const headerTokens = new Set<string>();
-        headerTokensList.forEach((tokens) =>
-            tokens.forEach((token) => headerTokens.add(token)),
-        );
-        if (!headerTokens.size && !headerDigits.size) return 0;
-        const candidateTokens = meta.tokens;
-        const candidateDigits = meta.digits;
-        if (!candidateTokens.size && !candidateDigits.size) return 0;
-        let score = 0;
-        signatures.forEach((signature) => {
-            if (signature) {
-                const { idSignature, labelSignature, descriptionSignature } = meta;
-                if (idSignature === signature) score += 3;
-                if (labelSignature === signature) score += 4;
-                if (descriptionSignature === signature) score += 2;
-            }
-        });
-        headerTokens.forEach((token) => {
-            if (candidateTokens.has(token)) {
-                score += 3;
-            }
-        });
-        if (headerDigits.size) {
-            let digitMatches = 0;
-            headerDigits.forEach((digit) => {
-                if (meta.digits.has(digit)) digitMatches += 1;
-            });
-            if (digitMatches) {
-                score += 5 + digitMatches * 5;
-            } else if (score > 0) {
-                score -= 5;
-            }
-        }
-        return score;
-    };
-
-    const findModelMatchByLabelSignature = (
-        signatureInput: string | string[] | null | undefined,
+    const findModelMatchByHeaderLabel = (
+        headerLabel: string | null | undefined,
         models: QueueModelDefinition[] = STATE.models,
     ): QueueModelDefinition | null => {
-        const signatures = (Array.isArray(signatureInput) ? signatureInput : [signatureInput]).filter(
-            (value): value is string => typeof value === "string" && value.trim().length > 0,
-        );
-        if (!signatures.length || !Array.isArray(models)) return null;
-        const headerTokensList = signatures.map((signature) => tokenizeSignature(signature));
-        const headerDigits = new Set<string>();
-        signatures.forEach((signature) => {
-            collectDigitsFromValue(signature).forEach((digit) => headerDigits.add(digit));
-        });
-        let bestModel: QueueModelDefinition | null = null;
-        let bestScore = 0;
-        models.forEach((model) => {
-            const meta = buildModelSignatureMeta(model);
-            const score = scoreModelSignatureMatch(
-                signatures,
-                headerTokensList,
-                headerDigits,
-                meta,
+        const target = normalizeHeaderLabel(headerLabel);
+
+        if (!target) return null;
+
+        const normalizedTarget = target.toLowerCase();
+
+        for (const model of models) {
+            const candidates = [
+                model.headerLabel,
+                model.label,
+                model.shorterLabel,
+                model.shortLabel,
+                model.id,
+            ].filter(
+                (value): value is string =>
+                    typeof value === "string" && value.trim() !== "",
             );
-            if (score > bestScore) {
-                bestScore = score;
-                bestModel = model;
-            } else if (score === bestScore && score > 0 && bestModel) {
-                const currentSelected = !!model.selected;
-                const bestSelected = !!bestModel.selected;
-                if (currentSelected && !bestSelected) {
-                    bestModel = model;
-                }
+
+            if (
+                candidates.some(
+                    (candidate) =>
+                        candidate.trim().toLowerCase() === normalizedTarget,
+                )
+            ) {
+                return model;
             }
-        });
-        return bestScore > 0 ? bestModel : null;
+        }
+
+        return null;
     };
 
     const logModelSyncEvent = (event: string, payload: Record<string, unknown> = {}) => {
@@ -1347,56 +1238,16 @@ export const initModelController = (ctx: ModelControllerContext): ModelControlle
 	    return baseOrder;
 	};
 
-const KNOWN_MODEL_DESCRIPTIONS = [
-    "Decides how long to think",
-    "Answers right away",
-    "Thinks longer for better answers",
-    "Research-grade intelligence",
-];
+	const readCurrentModelLabelFromHeader = () => {
+	    const button = findPreferredModelSwitcherButton();
+	    if (!(button instanceof HTMLElement)) return "";
 
-const stripKnownModelDescriptions = (value: string): string => {
-    const text = value || "";
-    const lower = text.toLowerCase();
+	    const highlight = button.querySelector(
+	        ".text-token-text-tertiary, span[class*='text-token-text-tertiary']",
+	    );
 
-    for (const description of KNOWN_MODEL_DESCRIPTIONS) {
-        const normalizedDescription = description.toLowerCase();
-        const index = lower.lastIndexOf(normalizedDescription);
-
-        if (index !== -1 && index + normalizedDescription.length === lower.length) {
-            const trimmed = text.slice(0, index).trim();
-
-            if (trimmed) {
-                return trimmed;
-            }
-        }
-    }
-
-    return text;
-};
-
-const readCurrentModelLabelFromHeader = () => {
-    const button = findPreferredModelSwitcherButton();
-    if (!(button instanceof HTMLElement)) return "";
-    const aria = button.getAttribute("aria-label") || "";
-    const ariaMatch = aria.match(/current model is (.+)$/i);
-    if (ariaMatch && ariaMatch[1]) {
-        const trimmed = ariaMatch[1].trim();
-
-        return stripKnownModelDescriptions(trimmed);
-    }
-    const highlight = button.querySelector(
-        ".text-token-text-tertiary, span[class*='text-token-text-tertiary']",
-    );
-    if (highlight && highlight.textContent) {
-        const trimmed = highlight.textContent.trim();
-
-        return stripKnownModelDescriptions(trimmed);
-    }
-    const text = button.textContent || "";
-    const stripped = text.replace(/chatgpt/i, "").trim();
-
-    return stripKnownModelDescriptions(stripped);
-};
+	    return highlight?.textContent?.trim() || "";
+	};
 
     const resolveCurrentModelButtonValue = () => {
         const headerLabel = applyHeaderLabelAliases(
@@ -1462,102 +1313,82 @@ const readCurrentModelLabelFromHeader = () => {
         document.addEventListener("click", modelChangeClickListener, true);
     };
 
-    const syncCurrentModelFromHeader = async () => {
-        if (headerModelSyncInFlight) return;
-        const label = applyHeaderLabelAliases(readCurrentModelLabelFromHeader());
-        const signatures = extractHeaderLabelSignatures(label);
-        const signatureKey = signatures.join("|");
-        logModelSyncEvent("start", {
-            label,
-            signatureCount: signatures.length,
-        });
-        if (!signatures.length) {
-            logModelSyncEvent("no-signatures", { label });
-            return;
-        }
-        if (signatureKey === lastSyncedHeaderLabelSignature && currentModelId) {
-            logModelSyncEvent("skip-unchanged", {
-                signatureKey,
-                label,
-            });
-            return;
-        }
-        headerModelSyncInFlight = true;
-        try {
-            const existingMatch = findModelMatchByLabelSignature(signatures);
-            if (existingMatch) {
-                lastSyncedHeaderLabelSignature = signatureKey;
-                logModelSyncEvent("existing-match", {
-                    matchId: existingMatch.id,
-                    matchLabel: existingMatch.label || null,
-                });
-                const nextLabel = label || existingMatch.label || "";
-                if (
-                    normalizeModelId(existingMatch.id) !==
-                        normalizeModelId(currentModelId) ||
-                    (nextLabel && nextLabel !== currentModelLabel)
-                ) {
-                    markModelSelected(existingMatch.id, nextLabel);
-                    refreshControls();
-                } else {
-                    logModelSyncEvent("existing-match-unchanged", {
-                        matchId: existingMatch.id,
-                    });
-                }
-                return;
-            }
-            logModelSyncEvent("existing-match-miss", {
-                signatureKey,
-                label,
-            });
-            const cachedModels = await ensureModelOptions();
-            logModelSyncEvent("post-cache-fetch", {
-                cachedModelCount: cachedModels.length,
-            });
-            let selectedMatch =
-                cachedModels.find((model) => model.selected) ||
-                findModelMatchByLabelSignature(signatures, cachedModels);
-            if (!selectedMatch) {
-                logModelSyncEvent("refresh-model-list", {});
-                const refreshedModels = await ensureModelOptions({ force: true });
-                logModelSyncEvent("post-refresh-fetch", {
-                    refreshedModelCount: refreshedModels.length,
-                });
-                selectedMatch =
-                    refreshedModels.find((model) => model.selected) ||
-                    findModelMatchByLabelSignature(signatures, refreshedModels);
-            }
-            if (selectedMatch) {
-                const nextLabel = label || selectedMatch.label || "";
-                lastSyncedHeaderLabelSignature = signatureKey;
-                logModelSyncEvent("selected-match", {
-                    matchId: selectedMatch.id,
-                    matchLabel: nextLabel || null,
-                });
-                if (
-                    normalizeModelId(selectedMatch.id) !==
-                        normalizeModelId(currentModelId) ||
-                    (nextLabel && nextLabel !== currentModelLabel)
-                ) {
-                    markModelSelected(selectedMatch.id, nextLabel);
-                    refreshControls();
-                } else {
-                    logModelSyncEvent("selected-match-unchanged", {
-                        matchId: selectedMatch.id,
-                    });
-                }
-            } else {
-                logModelSyncEvent("no-match-found", {
-                    signatureKey,
-                    label,
-                });
-            }
-        } catch (error) {
-            console.info("[cq][debug] header model sync error", error);
-        } finally {
-            headerModelSyncInFlight = false;
-        }
-    };
+	    const syncCurrentModelFromHeader = async () => {
+	        if (headerModelSyncInFlight) return;
+	        const label = applyHeaderLabelAliases(readCurrentModelLabelFromHeader());
+
+	        logModelSyncEvent("start", { label });
+
+	        if (!label) {
+	            logModelSyncEvent("no-label", {});
+	            return;
+	        }
+
+	        if (label === lastSyncedHeaderLabel && currentModelId) {
+	            logModelSyncEvent("skip-unchanged", { label });
+	            return;
+	        }
+
+	        headerModelSyncInFlight = true;
+
+	        try {
+	            let match = findModelMatchByHeaderLabel(label);
+
+	            if (!match) {
+	                logModelSyncEvent("existing-match-miss", { label });
+
+	                const cachedModels = await ensureModelOptions();
+
+	                logModelSyncEvent("post-cache-fetch", {
+	                    cachedModelCount: cachedModels.length,
+	                });
+
+	                match = findModelMatchByHeaderLabel(label, cachedModels);
+	            }
+
+	            if (!match) {
+	                logModelSyncEvent("refresh-model-list", {});
+
+	                const refreshedModels = await ensureModelOptions({ force: true });
+
+	                logModelSyncEvent("post-refresh-fetch", {
+	                    refreshedModelCount: refreshedModels.length,
+	                });
+
+	                match = findModelMatchByHeaderLabel(label, refreshedModels);
+	            }
+
+	            if (!match) {
+	                logModelSyncEvent("no-match-found", { label });
+	                return;
+	            }
+
+	            lastSyncedHeaderLabel = label;
+
+	            const nextLabel = label || match.label || "";
+
+	            logModelSyncEvent("selected-match", {
+	                matchId: match.id,
+	                matchLabel: nextLabel || null,
+	            });
+
+	            if (
+	                normalizeModelId(match.id) !== normalizeModelId(currentModelId) ||
+	                (nextLabel && nextLabel !== currentModelLabel)
+	            ) {
+	                markModelSelected(match.id, nextLabel);
+	                refreshControls();
+	            } else {
+	                logModelSyncEvent("selected-match-unchanged", {
+	                    matchId: match.id,
+	                });
+	            }
+	        } catch (error) {
+	            console.info("[cq][debug] header model sync error", error);
+	        } finally {
+	            headerModelSyncInFlight = false;
+	        }
+	    };
 
     const disconnectModelSwitcherObserver = () => {
         if (modelSwitcherObserver) {

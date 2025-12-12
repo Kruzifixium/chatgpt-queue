@@ -1402,18 +1402,13 @@ export const initModelController = (ctx: ModelControllerContext): ModelControlle
 
 	            lastSyncedHeaderLabel = label;
 
-	            const nextLabel = label || match.label || "";
-
 	            logModelSyncEvent("selected-match", {
 	                matchId: match.id,
-	                matchLabel: nextLabel || null,
+	                matchLabel: label || match.label || null,
 	            });
 
-	            if (
-	                normalizeModelId(match.id) !== normalizeModelId(currentModelId) ||
-	                (nextLabel && nextLabel !== currentModelLabel)
-	            ) {
-	                markModelSelected(match.id, nextLabel);
+	            if (normalizeModelId(match.id) !== normalizeModelId(currentModelId)) {
+	                markModelSelected(match.id);
 	                refreshControls();
 	            } else {
 	                logModelSyncEvent("selected-match-unchanged", {

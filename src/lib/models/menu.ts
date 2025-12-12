@@ -22,6 +22,19 @@ const describeModel = (model: QueueModelDefinition): string => {
   return slug;
 };
 
+const isLegacyModelRow = (model: QueueModelDefinition): boolean => {
+  const groupLabel = String(model?.groupLabel || "").trim().toLowerCase();
+  if (groupLabel === "legacy models") return true;
+
+  const description = String(model?.description || "").trim().toLowerCase();
+  if (description === "legacy model") return true;
+
+  const section = String(model?.section || "").trim().toLowerCase();
+  if (section.includes("legacy")) return true;
+
+  return false;
+};
+
 export interface ModelMenuSection {
   name: string | null;
   models: QueueModelDefinition[];
@@ -212,9 +225,9 @@ const createModelDropdownItem = (
   const description = doc.createElement("div");
   description.className =
     "not-group-data-disabled:text-token-text-tertiary leading-dense mb-0.5 text-xs group-data-sheet-item:mt-0.5 group-data-sheet-item:mb-0";
-  const descriptionText = String(
-    (model?.description || "").trim() || describeModel(model),
-  );
+  const descriptionText = isLegacyModelRow(model)
+    ? ""
+    : String((model?.description || "").trim() || describeModel(model));
   description.textContent = descriptionText;
   if (!descriptionText) {
     description.hidden = true;

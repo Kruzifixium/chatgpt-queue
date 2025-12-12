@@ -27,6 +27,8 @@ export interface ShortcutContext {
     thinkingOptions: ThinkingOption[];
     shortcutPreset: ShortcutPreset;
     userPlan: UserPlan;
+    getCurrentModelId(): string | null;
+    getCurrentThinkingOption(): ThinkingLevel | null;
     getQueueRows(): HTMLElement[];
     focusQueueRow(row: HTMLElement): boolean;
     focusComposerEditor(): boolean;
@@ -62,6 +64,12 @@ export const initShortcuts = (ctx: ShortcutContext): ShortcutController => {
     const SHORTCUT_POPOVER_REFRESH_DELAYS = [0, 160, 360, 640];
 
     const shouldTreatThinkingAsModels = ctx.shortcutPreset === "thinking-models";
+
+    const normalizeModelId = (value: unknown): string =>
+        String(value ?? "")
+            .trim()
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, "-");
 
     type ModelShortcutTarget =
         | { type: "model"; model: QueueModelDefinition }
@@ -271,6 +279,30 @@ export const initShortcuts = (ctx: ShortcutContext): ShortcutController => {
             label: "Delete focused follow-up (no confirmation)",
             macKeys: ["option", "shift", "delete"],
             otherKeys: ["alt", "shift", "delete"],
+        },
+        {
+            id: "model-cycle-forward",
+            label: "Change Model (Forward)",
+            macKeys: ["command", "shift", "]"],
+            otherKeys: ["control", "alt", "shift", "]"],
+        },
+        {
+            id: "model-cycle-backward",
+            label: "Change Model (Backward)",
+            macKeys: ["command", "shift", "["],
+            otherKeys: ["control", "alt", "shift", "["],
+        },
+        {
+            id: "thinking-cycle-forward",
+            label: "Change thinking effort (Forward)",
+            macKeys: ["control", "shift", "]"],
+            otherKeys: ["control", "shift", "]"],
+        },
+        {
+            id: "thinking-cycle-backward",
+            label: "Change thinking effort (Backward)",
+            macKeys: ["control", "shift", "["],
+            otherKeys: ["control", "shift", "["],
         },
         {
             id: "open-settings",
@@ -562,6 +594,56 @@ export const initShortcuts = (ctx: ShortcutContext): ShortcutController => {
         return metaOnly || ctrlOnly;
     };
 
+    const isBracketRightEvent = (event: KeyboardEvent) => {
+        const key = event.key || "";
+        const code = event.code || "";
+        return code === "BracketRight" || key === "]" || key === "}";
+    };
+
+    const isBracketLeftEvent = (event: KeyboardEvent) => {
+        const key = event.key || "";
+        const code = event.code || "";
+        return code === "BracketLeft" || key === "[" || key === "{";
+    };
+
+    const matchesModelCycleForwardShortcut = (event: KeyboardEvent) => {
+        if (!event || typeof event.key !== "string") return false;
+        if (!event.shiftKey) return false;
+        if (!isBracketRightEvent(event)) return false;
+        if (ctx.isApplePlatform) {
+            return event.metaKey && !event.ctrlKey && !event.altKey;
+        }
+        return event.ctrlKey && event.altKey && !event.metaKey;
+    };
+
+    const matchesModelCycleBackwardShortcut = (event: KeyboardEvent) => {
+        if (!event || typeof event.key !== "string") return false;
+        if (!event.shiftKey) return false;
+        if (!isBracketLeftEvent(event)) return false;
+        if (ctx.isApplePlatform) {
+            return event.metaKey && !event.ctrlKey && !event.altKey;
+        }
+        return event.ctrlKey && event.altKey && !event.metaKey;
+    };
+
+    const matchesThinkingCycleForwardShortcut = (event: KeyboardEvent) => {
+        if (!event || typeof event.key !== "string") return false;
+        if (!event.shiftKey) return false;
+        if (!isBracketRightEvent(event)) return false;
+        if (!event.ctrlKey) return false;
+        if (event.metaKey || event.altKey) return false;
+        return true;
+    };
+
+    const matchesThinkingCycleBackwardShortcut = (event: KeyboardEvent) => {
+        if (!event || typeof event.key !== "string") return false;
+        if (!event.shiftKey) return false;
+        if (!isBracketLeftEvent(event)) return false;
+        if (!event.ctrlKey) return false;
+        if (event.metaKey || event.altKey) return false;
+        return true;
+    };
+
     const resolveDigitKeyFromEvent = (event: KeyboardEvent | null): string | null => {
         if (!event) return null;
         const fromCode =
@@ -626,6 +708,108 @@ export const initShortcuts = (ctx: ShortcutContext): ShortcutController => {
         }
     };
 
+    const resolveCurrentModelIndex = (models: QueueModelDefinition[]): number => {
+        if (!models.length) return 0;
+
+        const currentModelId = ctx.getCurrentModelId?.() || "";
+        const normalizedCurrent = normalizeModelId(currentModelId);
+
+        if (normalizedCurrent) {
+            const byId = models.findIndex(
+                (model) =>
+                    normalizeModelId(model.id) === normalizedCurrent,
+            );
+
+            if (byId >= 0) return byId;
+        }
+
+        const selectedIndex = models.findIndex((model) => model.selected);
+
+        return selectedIndex >= 0 ? selectedIndex : 0;
+    };
+
+    const cycleModelSelection = async (direction: 1 | -1) => {
+        const models = resolveAvailableModels();
+
+        if (!models.length) return;
+
+        const currentIndex = resolveCurrentModelIndex(models);
+        const nextIndex =
+            (currentIndex + direction + models.length) % models.length;
+        const targetModel = models[nextIndex] || null;
+
+        if (!targetModel) return;
+
+        await ctx.handleComposerModelSelection(targetModel);
+        ctx.emitStateChange("model:cycle-shortcut", {
+            direction,
+            modelId: targetModel.id,
+        });
+        ctx.scheduleControlRefresh();
+    };
+
+    const resolveThinkingOptionsForCurrentModel = (): ThinkingOption[] => {
+        if (shouldTreatThinkingAsModels) return [];
+
+        const currentModelId = ctx.getCurrentModelId?.() || "";
+
+        if (!currentModelId) return [];
+
+        const canonical = normalizeModelId(currentModelId);
+
+        const info =
+            ctx.state.models.find(
+                (model) => normalizeModelId(model.id) === canonical,
+            ) || null;
+
+        const efforts = Array.isArray(info?.thinkingEfforts)
+            ? info.thinkingEfforts
+            : [];
+
+        if (!efforts.length) return [];
+
+        return efforts
+            .filter(
+                (option): option is ThinkingOption =>
+                    !!option &&
+                    typeof option.id === "string" &&
+                    typeof option.label === "string",
+            )
+            .map((option) => ({ ...option }));
+    };
+
+    const cycleThinkingSelection = async (direction: 1 | -1) => {
+        const options = resolveThinkingOptionsForCurrentModel();
+
+        if (!options.length) return;
+
+        const currentOptionId = ctx.getCurrentThinkingOption?.();
+
+        let currentIndex = currentOptionId
+            ? options.findIndex((option) => option.id === currentOptionId)
+            : -1;
+
+        if (currentIndex < 0) {
+            currentIndex = direction > 0 ? 0 : options.length - 1;
+        }
+
+        const nextIndex =
+            (currentIndex + direction + options.length) % options.length;
+        const nextOption = options[nextIndex] || null;
+
+        if (!nextOption) return;
+
+        const applied = await ctx.selectThinkingTimeOption(nextOption.id);
+
+        if (!applied) return;
+
+        ctx.emitStateChange("thinking:cycle-shortcut", {
+            direction,
+            optionId: nextOption.id,
+        });
+        ctx.scheduleControlRefresh();
+    };
+
     const keydownPrimary = (event: KeyboardEvent) => {
         if (matchesSettingsShortcut(event)) {
             event.preventDefault();
@@ -648,6 +832,30 @@ export const initShortcuts = (ctx: ShortcutContext): ShortcutController => {
         if (matchesModelListingShortcut(event)) {
             event.preventDefault();
             ctx.openModelSwitcherDropdown();
+            return;
+        }
+
+        if (matchesModelCycleForwardShortcut(event)) {
+            event.preventDefault();
+            void cycleModelSelection(1);
+            return;
+        }
+
+        if (matchesModelCycleBackwardShortcut(event)) {
+            event.preventDefault();
+            void cycleModelSelection(-1);
+            return;
+        }
+
+        if (matchesThinkingCycleForwardShortcut(event)) {
+            event.preventDefault();
+            void cycleThinkingSelection(1);
+            return;
+        }
+
+        if (matchesThinkingCycleBackwardShortcut(event)) {
+            event.preventDefault();
+            void cycleThinkingSelection(-1);
             return;
         }
 

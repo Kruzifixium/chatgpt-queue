@@ -398,6 +398,9 @@ class ContentRuntime {
             thinkingOptions: thinkingShortcutOptions,
             shortcutPreset: this.ctx.state.shortcutPreset,
             userPlan: detectedPlan,
+            getCurrentModelId: this.modelController.getCurrentModelId,
+            getCurrentThinkingOption: () =>
+                this.composerController?.getCurrentThinkingOption() ?? null,
             getQueueRows: () => this.queueController?.getQueueRows() ?? [],
             focusQueueRow: (row) => this.queueController?.focusQueueRow(row) ?? false,
             focusComposerEditor: () => this.queueController?.focusComposerEditor() ?? false,

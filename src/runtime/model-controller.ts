@@ -1090,12 +1090,12 @@ export const initModelController = (ctx: ModelControllerContext): ModelControlle
 	            displayLabel || label || info?.label || currentModelLabel || id;
 	    };
 
-    const markModelSelected = (id: string, label = "") => {
-        if (!id) return;
-        const labelText = label || "";
-        if (
-            id !== lastLoggedMarkModelId ||
-            labelText !== lastLoggedMarkModelLabel
+	    const markModelSelected = (id: string, label = "") => {
+	        if (!id) return;
+	        const labelText = label || "";
+	        if (
+	            id !== lastLoggedMarkModelId ||
+	            labelText !== lastLoggedMarkModelLabel
         ) {
             console.info("[cq][debug] markModelSelected", {
                 timestamp: Date.now(),
@@ -1105,33 +1105,34 @@ export const initModelController = (ctx: ModelControllerContext): ModelControlle
             lastLoggedMarkModelId = id;
             lastLoggedMarkModelLabel = labelText;
         }
-        const canonicalId = applyModelIdAlias(id);
-        const targetNormalized = normalizeModelId(canonicalId);
-        let found = false;
-        STATE.models = STATE.models.map((model) => {
-            const match = normalizeModelId(model.id) === targetNormalized;
-            if (match) {
-                found = true;
-                return {
-                    ...model,
-                    selected: true,
-                    label: label || model.label || model.id,
-                };
-            }
-            if (model.selected) {
-                return { ...model, selected: false };
-            }
+	        const canonicalId = applyModelIdAlias(id);
+	        const targetNormalized = normalizeModelId(canonicalId);
+	        let found = false;
+	        STATE.models = STATE.models.map((model) => {
+	            const match = normalizeModelId(model.id) === targetNormalized;
+	            if (match) {
+	                found = true;
+	                return {
+	                    ...model,
+	                    selected: true,
+	                    ...(labelText ? { modelLabel: labelText } : {}),
+	                };
+	            }
+	            if (model.selected) {
+	                return { ...model, selected: false };
+	            }
             return model;
         });
-        if (!found) {
-            STATE.models.push({
-                id: canonicalId,
-                label: label || canonicalId,
-                selected: true,
-            });
-        }
-        setCurrentModel(canonicalId, label || canonicalId);
-    };
+	        if (!found) {
+	            STATE.models.push({
+	                id: canonicalId,
+	                label: labelText || canonicalId,
+	                ...(labelText ? { modelLabel: labelText } : {}),
+	                selected: true,
+	            });
+	        }
+	        setCurrentModel(canonicalId, label || canonicalId);
+	    };
 
     const getModelById = (id: string | null | undefined): QueueModelDefinition | null => {
         if (!id) return null;

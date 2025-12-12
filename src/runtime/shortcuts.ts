@@ -64,7 +64,7 @@ export const initShortcuts = (ctx: ShortcutContext): ShortcutController => {
     const SHORTCUT_POPOVER_REFRESH_DELAYS = [0, 160, 360, 640];
 
     const logThinking = (message: string, detail?: Record<string, unknown>) => {
-        const prefix = "[cq][shortcuts][thinking]";
+        const prefix = "[cq][thinking][shortcut]";
         if (detail && Object.keys(detail).length) {
             console.info(prefix, message, detail);
             return;

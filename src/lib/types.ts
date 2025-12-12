@@ -7,6 +7,7 @@ export interface ThinkingOption {
   description?: string;
   shortLabel?: string;
   fullLabel?: string;
+  mobileFullLabel?: string;
 }
 
 export interface Attachment {

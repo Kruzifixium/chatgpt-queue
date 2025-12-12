@@ -335,18 +335,17 @@ export const initComposerController = (ctx: ComposerControllerContext): Composer
 
             if (!id) continue;
 
-            const fullLabel =
-                typeof option.fullLabel === "string"
-                    ? normalizeThinkingText(option.fullLabel)
-                    : "";
+            const candidates = [
+                option.fullLabel,
+                option.mobileFullLabel,
+                option.shortLabel,
+                option.label,
+            ]
+                .filter((candidate): candidate is string => typeof candidate === "string")
+                .map((candidate) => normalizeThinkingText(candidate))
+                .filter(Boolean);
 
-            if (fullLabel && normalized.includes(fullLabel)) {
-                return id as ThinkingLevel;
-            }
-
-            const shortLabel = normalizeThinkingText(option.label);
-
-            if (shortLabel && normalized.includes(shortLabel)) {
+            if (candidates.some((candidate) => candidate === normalized)) {
                 return id as ThinkingLevel;
             }
         }

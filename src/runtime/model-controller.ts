@@ -388,6 +388,11 @@ export const initModelController = (ctx: ModelControllerContext): ModelControlle
                             ? record.full_label.trim()
                             : "";
 
+                    const optionMobileFullLabel =
+                        typeof record.mobile_full_label === "string"
+                            ? record.mobile_full_label.trim()
+                            : "";
+
                     const optionLabel =
                         optionShortLabel ||
                         optionFullLabel ||
@@ -404,6 +409,7 @@ export const initModelController = (ctx: ModelControllerContext): ModelControlle
                         ...(optionDescription ? { description: optionDescription } : {}),
                         ...(optionShortLabel ? { shortLabel: optionShortLabel } : {}),
                         ...(optionFullLabel ? { fullLabel: optionFullLabel } : {}),
+                        ...(optionMobileFullLabel ? { mobileFullLabel: optionMobileFullLabel } : {}),
                     };
                 })
                 .filter(
@@ -484,6 +490,11 @@ export const initModelController = (ctx: ModelControllerContext): ModelControlle
                             ? record.full_label.trim()
                             : "";
 
+                    const optionMobileFullLabel =
+                        typeof record.mobile_full_label === "string"
+                            ? record.mobile_full_label.trim()
+                            : "";
+
                     const optionLabel =
                         optionShortLabel ||
                         optionFullLabel ||
@@ -500,6 +511,7 @@ export const initModelController = (ctx: ModelControllerContext): ModelControlle
                         ...(optionDescription ? { description: optionDescription } : {}),
                         ...(optionShortLabel ? { shortLabel: optionShortLabel } : {}),
                         ...(optionFullLabel ? { fullLabel: optionFullLabel } : {}),
+                        ...(optionMobileFullLabel ? { mobileFullLabel: optionMobileFullLabel } : {}),
                     };
                 })
                 .filter(

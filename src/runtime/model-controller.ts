@@ -83,9 +83,10 @@ export const initModelController = (ctx: ModelControllerContext): ModelControlle
     let lastLoggedMarkModelLabel = "";
     let lastLoggedCurrentModelId: string | null = "__unset__";
     let lastLoggedCurrentModelLabel = "__unset__";
-    let modelChangeClickListener: ((event: Event) => void) | null = null;
-    let cachedUserPlan: UserPlan | null = null;
-    let planDetectionObserver: MutationObserver | null = null;
+	    let modelChangeClickListener: ((event: Event) => void) | null = null;
+	    let cachedUserPlan: UserPlan | null = null;
+	    let planDetectionObserver: MutationObserver | null = null;
+	    let modelSwitcherPresenceObserver: MutationObserver | null = null;
 
     let dynamicModelsAttemptCount = 0;
     let dynamicModelsCache: QueueModelDefinition[] | null = null;
@@ -1566,6 +1567,42 @@ const readCurrentModelLabelFromHeader = () => {
         observedModelSwitcherButton = null;
     };
 
+    const disconnectModelSwitcherPresenceObserver = () => {
+        if (modelSwitcherPresenceObserver) {
+            modelSwitcherPresenceObserver.disconnect();
+            modelSwitcherPresenceObserver = null;
+        }
+    };
+
+    const ensureModelSwitcherPresenceObserver = () => {
+        if (modelSwitcherPresenceObserver) return;
+
+        const handlePresenceChange = () => {
+            const before = observedModelSwitcherButton;
+
+            ensureModelSwitcherObserver();
+
+            const after = observedModelSwitcherButton;
+
+            if (after && after !== before) {
+                scheduleHeaderModelSync(0);
+            }
+        };
+
+        modelSwitcherPresenceObserver = new MutationObserver(() => {
+            handlePresenceChange();
+        });
+
+        if (document.body) {
+            modelSwitcherPresenceObserver.observe(document.body, {
+                childList: true,
+                subtree: true,
+            });
+        }
+
+        handlePresenceChange();
+    };
+
     const ensureModelSwitcherObserver = () => {
         const button = findPreferredModelSwitcherButton();
         if (!button) {
@@ -2019,6 +2056,7 @@ const readCurrentModelLabelFromHeader = () => {
     };
 
     ensurePlanDetectionObserver();
+    ensureModelSwitcherPresenceObserver();
 
     const dispose = () => {
         if (headerModelSyncTimer) {
@@ -2032,6 +2070,7 @@ const readCurrentModelLabelFromHeader = () => {
         }
 
         disconnectModelSwitcherObserver();
+        disconnectModelSwitcherPresenceObserver();
         modelMenuController.close();
         closeModelDebugPopup();
         window.cqShowModelDebugPopup = undefined;

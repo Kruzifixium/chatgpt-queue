@@ -710,10 +710,21 @@ export const initShortcuts = (ctx: ShortcutContext): ShortcutController => {
     };
 
     const handleThinkingShortcut = async (optionId: ThinkingLevel) => {
+        logThinking("digit shortcut triggered", {
+            optionId,
+            available: ctx.thinkingOptions.map((option, index) => ({
+                index,
+                id: option.id,
+                label: option.label,
+                digit: option.digit,
+            })),
+        });
         const applied = await ctx.selectThinkingTimeOption(optionId);
         if (applied) {
             ctx.emitStateChange("thinking:shortcut", { optionId });
             ctx.scheduleControlRefresh();
+        } else {
+            logThinking("digit shortcut failed to apply", { optionId });
         }
     };
 
@@ -795,6 +806,12 @@ export const initShortcuts = (ctx: ShortcutContext): ShortcutController => {
             optionCount: options.length,
             currentModelId: ctx.getCurrentModelId?.() || null,
             currentThinking: ctx.getCurrentThinkingOption?.() || null,
+            options: options.map((option, index) => ({
+                index,
+                id: option.id,
+                label: option.label,
+                digit: option.digit,
+            })),
         });
 
         if (!options.length) return;
@@ -822,6 +839,8 @@ export const initShortcuts = (ctx: ShortcutContext): ShortcutController => {
             applied,
             nextOptionId: nextOption.id,
             nextOptionLabel: nextOption.label,
+            options,
+            chosenIndex: nextIndex,
         });
 
         if (!applied) return;

@@ -773,7 +773,10 @@ export const initShortcuts = (ctx: ShortcutContext): ShortcutController => {
 
         const currentModelId = ctx.getCurrentModelId?.() || "";
 
-        if (!currentModelId) return [];
+        if (!currentModelId) {
+            logThinking("no current model id for thinking options");
+            return [];
+        }
 
         const canonical = normalizeModelId(currentModelId);
 
@@ -786,9 +789,18 @@ export const initShortcuts = (ctx: ShortcutContext): ShortcutController => {
             ? info.thinkingEfforts
             : [];
 
-        if (!efforts.length) return [];
+        if (!efforts.length) {
+            logThinking("no thinking options for model", {
+                modelId: currentModelId,
+                hasModel: Boolean(info),
+                modelsWithThinking: ctx.state.models
+                    .filter((m) => Array.isArray(m.thinkingEfforts) && m.thinkingEfforts.length)
+                    .map((m) => m.id),
+            });
+            return [];
+        }
 
-        return efforts
+        const filtered = efforts
             .filter(
                 (option): option is ThinkingOption =>
                     !!option &&
@@ -796,6 +808,13 @@ export const initShortcuts = (ctx: ShortcutContext): ShortcutController => {
                     typeof option.label === "string",
             )
             .map((option) => ({ ...option }));
+
+        logThinking("resolved thinking options", {
+            modelId: currentModelId,
+            optionIds: filtered.map((o) => o.id),
+        });
+
+        return filtered;
     };
 
     const cycleThinkingSelection = async (direction: 1 | -1) => {

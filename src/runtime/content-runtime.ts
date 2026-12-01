@@ -13,7 +13,15 @@ import {
 	    ThinkingLevel,
 	    ThinkingOption,
 	} from "../lib/types";
-import { composer } from "./dom-adapters";
+import { composer, findEditor, isGenerating } from "./dom-adapters";
+import {
+  buildRotationPrompt,
+  collectContextMessagesFromDom,
+  DEFAULT_CONTEXT_GUARD_CONFIG,
+  ROTATION_STORAGE_KEY,
+  snapshotContextBudget,
+  type ContextGuardSnapshot,
+} from "../lib/context-guard";
 import { initComposerController, type ComposerController } from "./composer-controller";
 import { initModelController, type ModelController } from "./model-controller";
 import { initQueueController, type QueueController } from "./queue-controller";
@@ -218,6 +226,14 @@ class ContentRuntime {
 
     private conversationChangeInterval = 0;
 
+    private contextGuardInterval = 0;
+
+    private contextGuardRoot: HTMLElement | null = null;
+
+    private contextGuardSnapshot: ContextGuardSnapshot | null = null;
+
+    private contextRotationInFlight = false;
+
     private bridgeInjected = false;
 
     constructor(ctx: Context) {
@@ -231,6 +247,7 @@ class ContentRuntime {
         this.initShortcuts();
         this.attachGlobalObservers();
         this.bootstrapUI();
+        this.initContextGuard();
         this.loadInitialState();
         this.exposeDebugHooks();
     }
@@ -538,6 +555,319 @@ class ContentRuntime {
         });
     }
 
+    private readRotationState = (): { prompt: string; createdAt: number } | null => {
+        try {
+            const raw = localStorage.getItem(ROTATION_STORAGE_KEY);
+            if (!raw) return null;
+            const parsed = JSON.parse(raw) as Record<string, unknown>;
+            return typeof parsed.prompt === "string"
+                ? {
+                    prompt: parsed.prompt,
+                    createdAt: typeof parsed.createdAt === "number" ? parsed.createdAt : 0,
+                }
+                : null;
+        } catch (_) {
+            return null;
+        }
+    };
+
+    private writeRotationState = (prompt: string) => {
+        try {
+            localStorage.setItem(
+                ROTATION_STORAGE_KEY,
+                JSON.stringify({ prompt, createdAt: Date.now() }),
+            );
+            return true;
+        } catch (_) {
+            return false;
+        }
+    };
+
+    private clearRotationState = () => {
+        try {
+            localStorage.removeItem(ROTATION_STORAGE_KEY);
+        } catch (_) {
+            /* noop */
+        }
+    };
+
+    private fillRotationComposer = (text: string): boolean => {
+        const editor = findEditor();
+        if (!editor) return false;
+
+        editor.focus();
+        const selection = getSelection();
+        const range = document.createRange();
+        range.selectNodeContents(editor);
+        selection?.removeAllRanges();
+        selection?.addRange(range);
+
+        let inserted = false;
+        try {
+            inserted = document.execCommand("insertText", false, text);
+        } catch (_) {
+            /* fallback below */
+        }
+
+        if (!inserted || (editor.innerText || editor.textContent || "").trim() !== text.trim()) {
+            editor.replaceChildren(document.createTextNode(text));
+            editor.dispatchEvent(
+                new InputEvent("input", {
+                    bubbles: true,
+                    inputType: "insertText",
+                    data: text,
+                }),
+            );
+        }
+
+        editor.dispatchEvent(new Event("change", { bubbles: true }));
+        return (editor.innerText || editor.textContent || "").trim() === text.trim();
+    };
+
+    private renderContextGuard = (snapshot: ContextGuardSnapshot | null, status?: string) => {
+        if (!snapshot?.soft) {
+            this.contextGuardRoot?.remove();
+            this.contextGuardRoot = null;
+            return;
+        }
+
+        if (!this.contextGuardRoot) {
+            const root = document.createElement("div");
+            root.id = "cq-context-guard";
+            root.style.cssText =
+                "position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:2147483646;background:#171717;color:#eee;border:1px solid #555;border-radius:12px;padding:10px 12px;display:flex;align-items:center;gap:10px;font:13px system-ui,sans-serif;box-shadow:0 8px 30px #0008;max-width:min(760px,calc(100vw - 24px));";
+            document.body.appendChild(root);
+            this.contextGuardRoot = root;
+        }
+
+        this.contextGuardRoot.replaceChildren();
+
+        const label = document.createElement("span");
+        label.textContent =
+            (snapshot.critical ? "Kontext fast voll" : "Kontext wird knapp") +
+            " · ~" +
+            snapshot.estimatedTokens.toLocaleString("de-DE") +
+            " Tokens";
+        this.contextGuardRoot.appendChild(label);
+
+        if (status) {
+            const statusNode = document.createElement("span");
+            statusNode.style.opacity = "0.75";
+            statusNode.textContent = status;
+            this.contextGuardRoot.appendChild(statusNode);
+            return;
+        }
+
+        const button = document.createElement("button");
+        button.textContent = "Jetzt rotieren";
+        button.style.cssText =
+            "border:0;border-radius:8px;padding:6px 9px;background:#10a37f;color:#fff;cursor:pointer;font:inherit;white-space:nowrap;";
+        button.addEventListener("click", () => void this.rotateContext("manual"));
+        this.contextGuardRoot.appendChild(button);
+    };
+
+    private collectContext = () => collectContextMessagesFromDom(document);
+
+    private rotateContext = (reason: "automatic" | "manual" | "pre-send", pendingText = "") => {
+        if (this.contextRotationInFlight) return;
+        if (!location.pathname.match(/^\/c\//)) return;
+
+        if (isGenerating()) {
+            if (this.contextGuardSnapshot) {
+                this.renderContextGuard(
+                    this.contextGuardSnapshot,
+                    "Warte auf das Ende der aktuellen Antwort …",
+                );
+            }
+            return;
+        }
+
+        if (this.composerController?.composerHasAttachments()) {
+            if (this.contextGuardSnapshot) {
+                this.renderContextGuard(
+                    this.contextGuardSnapshot,
+                    "Dateianhang im Composer — Rotation pausiert, damit nichts verloren geht.",
+                );
+            }
+            return;
+        }
+
+        const messages = this.collectContext();
+        const snapshot =
+            this.contextGuardSnapshot ??
+            snapshotContextBudget(messages, DEFAULT_CONTEXT_GUARD_CONFIG, pendingText);
+
+        const prompt = buildRotationPrompt({
+            previousUrl: location.href,
+            snapshot,
+            pendingText,
+        });
+
+        if (!this.writeRotationState(prompt)) {
+            this.renderContextGuard(snapshot, "Rotation konnte nicht persistiert werden.");
+            return;
+        }
+
+        this.contextRotationInFlight = true;
+        console.info("[cq][context-guard] rotating conversation", {
+            reason,
+            estimatedTokens: snapshot.estimatedTokens,
+            messageCount: snapshot.messageCount,
+        });
+        location.assign("https://chatgpt.com/");
+    };
+
+    private processPendingRotation = async () => {
+        const pending = this.readRotationState();
+        if (!pending) return;
+        if (location.pathname !== "/") return;
+        if (!this.composerController || this.contextRotationInFlight) return;
+
+        this.contextRotationInFlight = true;
+        this.clearRotationState();
+
+        try {
+            await new Promise((resolve) => setTimeout(resolve, 900));
+
+            if (!this.fillRotationComposer(pending.prompt)) {
+                throw new Error("new-chat composer was not ready");
+            }
+
+            if (!(await this.composerController.waitForSendReady(8_000))) {
+                throw new Error("new-chat send button was not ready");
+            }
+
+            this.composerController.clickSend();
+            const launched = await this.composerController.waitForSendLaunch(8_000);
+            if (!launched) {
+                throw new Error("new-chat continuation send was not confirmed");
+            }
+            console.info("[cq][context-guard] resumed in fresh conversation");
+        } catch (error) {
+            try {
+                localStorage.setItem(
+                    ROTATION_STORAGE_KEY,
+                    JSON.stringify({ ...pending, createdAt: Date.now() }),
+                );
+            } catch (_) {
+                /* do not mask the original failure */
+            }
+            console.error("[cq][context-guard] resume failed", error);
+        } finally {
+            this.contextRotationInFlight = false;
+        }
+    };
+
+    private refreshContextGuard = () => {
+        if (location.pathname === "/") {
+            void this.processPendingRotation();
+            return;
+        }
+
+        if (!location.pathname.match(/^\/c\//)) return;
+
+        const messages = this.collectContext();
+        if (!messages.length) return;
+
+        const snapshot = snapshotContextBudget(messages, DEFAULT_CONTEXT_GUARD_CONFIG);
+        this.contextGuardSnapshot = snapshot;
+
+        if (!snapshot.soft) {
+            this.renderContextGuard(null);
+            return;
+        }
+
+        this.renderContextGuard(snapshot);
+        if (snapshot.critical) {
+            this.rotateContext("automatic");
+        }
+    };
+
+    private installContextPreSendGuard = () => {
+        const capture = (event: Event) => {
+            if (!location.pathname.match(/^\/c\//)) return;
+            if (this.contextRotationInFlight) return;
+
+            const target = event.target instanceof Element
+                ? event.target.closest("button,[role='button']")
+                : null;
+            const label = target?.getAttribute("aria-label") || target?.textContent || "";
+
+            if (target && !/(send|senden|send message|send prompt)/i.test(label) &&
+                !target.matches("[data-testid*='send' i],#composer-submit-button")) {
+                return;
+            }
+
+            const pendingText = this.composerController?.getComposerPromptText() ?? "";
+            const snapshot = snapshotContextBudget(
+                this.collectContext(),
+                DEFAULT_CONTEXT_GUARD_CONFIG,
+                pendingText,
+            );
+
+            if (!snapshot.critical) return;
+
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            this.contextGuardSnapshot = snapshot;
+            this.rotateContext("pre-send", pendingText);
+        };
+
+        document.addEventListener("click", capture, true);
+
+        const keydown = (event: KeyboardEvent) => {
+            if (!location.pathname.match(/^\/c\//)) return;
+            if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
+
+            const editor = findEditor();
+            if (!editor || event.target !== editor) return;
+
+            const pendingText = this.composerController?.getComposerPromptText() ?? "";
+            const snapshot = snapshotContextBudget(
+                this.collectContext(),
+                DEFAULT_CONTEXT_GUARD_CONFIG,
+                pendingText,
+            );
+
+            if (!snapshot.critical) return;
+
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            this.contextGuardSnapshot = snapshot;
+            this.rotateContext("pre-send", pendingText);
+        };
+
+        document.addEventListener("keydown", keydown, true);
+
+        this.contextGuardCleanup = () => {
+            document.removeEventListener("click", capture, true);
+            document.removeEventListener("keydown", keydown, true);
+        };
+    };
+
+    private contextGuardCleanup: (() => void) | null = null;
+
+    private initContextGuard = () => {
+        this.installContextPreSendGuard();
+        if (this.contextGuardInterval) clearInterval(this.contextGuardInterval);
+        this.contextGuardInterval = window.setInterval(
+            this.refreshContextGuard,
+            DEFAULT_CONTEXT_GUARD_CONFIG.pollMs,
+        );
+        this.refreshContextGuard();
+    };
+
+    private disposeContextGuard = () => {
+        if (this.contextGuardInterval) clearInterval(this.contextGuardInterval);
+        this.contextGuardInterval = 0;
+        this.contextGuardCleanup?.();
+        this.contextGuardCleanup = null;
+        this.contextGuardRoot?.remove();
+        this.contextGuardRoot = null;
+        this.contextGuardSnapshot = null;
+        this.contextRotationInFlight = false;
+    };
+
     private bootstrapUI() {
         this.queueController?.ensureMounted();
         this.shortcuts?.refreshPopover();
@@ -626,6 +956,7 @@ class ContentRuntime {
     }
 
     private teardown() {
+        this.disposeContextGuard();
         if (this.conversationChangeInterval) {
             clearInterval(this.conversationChangeInterval);
         }

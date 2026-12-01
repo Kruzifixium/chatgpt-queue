@@ -26,6 +26,19 @@ export interface QueueEntry {
 
 export type QueuePhase = "idle" | "sending" | "waiting";
 
+export interface ContextMessage {
+  role: "user" | "assistant" | "other";
+  text: string;
+}
+
+export interface ContextGuardSnapshot {
+  estimatedTokens: number;
+  messageCount: number;
+  soft: boolean;
+  critical: boolean;
+  messages: ContextMessage[];
+}
+
 export interface QueueModelDefinition {
   id: string;
   label: string;

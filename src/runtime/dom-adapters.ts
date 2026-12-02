@@ -13,6 +13,7 @@ export const SEL = {
         '#composer-submit-button[aria-label="Send prompt"], ' +
         'button[aria-label="Send message"], ' +
         'button[aria-label="Send prompt"], ' +
+        'button[aria-label="Send"], ' +
         'button[type="submit"]',
     voice:
         'button[data-testid="composer-speech-button"], ' +

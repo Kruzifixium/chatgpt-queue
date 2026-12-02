@@ -1,12 +1,32 @@
 import { UI_CLASS } from "../lib/ui/classes";
 
 export const SEL = {
-    editor: '#prompt-textarea.ProseMirror[contenteditable="true"]',
-    send: 'button[data-testid="send-button"], #composer-submit-button[aria-label="Send prompt"]',
-    voice: 'button[data-testid="composer-speech-button"], button[aria-label="Start voice mode"]',
-    stop: 'button[data-testid="stop-button"][aria-label="Stop streaming"]',
+    editor:
+        '[data-chatgpt-composer] [data-composer-markdown][contenteditable="true"][role="textbox"], ' +
+        'form[data-chatgpt-composer] [contenteditable="true"][role="textbox"], ' +
+        '#prompt-textarea.ProseMirror[contenteditable="true"], ' +
+        '[contenteditable="true"][data-lexical-editor="true"], ' +
+        '#prompt-textarea[contenteditable="true"], ' +
+        '[contenteditable="true"].ProseMirror',
+    send:
+        '[data-testid="send-button"], ' +
+        '#composer-submit-button[aria-label="Send prompt"], ' +
+        'button[aria-label="Send message"], ' +
+        'button[aria-label="Send prompt"], ' +
+        'button[type="submit"]',
+    voice:
+        'button[data-testid="composer-speech-button"], ' +
+        'button[aria-label="Start voice mode"], ' +
+        'button[aria-label="Start Voice"]',
+    stop:
+        '[data-testid="stop-button"], ' +
+        'button[aria-label*="Stop" i]',
     composer:
-        'form[data-type="unified-composer"], form[data-testid="composer"], div[data-testid="composer"], div[data-testid="composer-root"]',
+        'form[data-chatgpt-composer], ' +
+        'form[data-type="unified-composer"], ' +
+        'form[data-testid="composer"], ' +
+        'div[data-testid="composer"], ' +
+        'div[data-testid="composer-root"]',
 };
 
 export const CQ_SELECTORS = {
@@ -19,7 +39,6 @@ export const q = <T extends Element = HTMLElement>(
     selector: string,
     root: Document | Element | null = document,
 ): T | null => {
-
     if (!root || typeof (root as ParentNode & { querySelector?: unknown }).querySelector !== "function") {
         return null;
     }
@@ -35,7 +54,6 @@ export const isVisible = (node: Element | null | undefined): node is HTMLElement
     node instanceof HTMLElement && node.offsetParent !== null;
 
 export const findSendButton = (root: Document | Element | null): HTMLButtonElement | null => {
-
     if (!root || typeof (root as ParentNode).querySelectorAll !== "function") return null;
 
     const candidates = (root as ParentNode).querySelectorAll(SEL.send);
@@ -47,7 +65,6 @@ export const findSendButton = (root: Document | Element | null): HTMLButtonEleme
     }
 
     const fallback = candidates[0];
-
     return fallback instanceof HTMLElement ? (fallback as HTMLButtonElement) : null;
 };
 
@@ -59,22 +76,17 @@ export type EditorElement = HTMLElement & {
 export const findEditor = (): EditorElement | null => q<EditorElement>(SEL.editor);
 
 export const composer = (): HTMLElement | null => {
-
     const preset = q<HTMLElement>(SEL.composer);
-
     if (preset) return preset;
 
     const sendButton = q<HTMLElement>(SEL.send);
-
     if (sendButton) {
         const scoped = sendButton.closest<HTMLElement>("form, [data-testid], [data-type], [class]");
-
         if (scoped) return scoped;
     }
 
     const ed = findEditor();
-
-    return (ed?.closest("form, [data-testid], [data-type], [class]") as HTMLElement | null) || null;
+    return (ed?.closest("form, [data-chatgpt-composer], form, [data-testid], [data-type], [class]") as HTMLElement | null) || null;
 };
 
 export const isGenerating = () => !!q(SEL.stop, composer());

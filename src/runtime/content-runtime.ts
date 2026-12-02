@@ -733,6 +733,11 @@ class ContentRuntime {
             if (!launched) {
                 throw new Error("new-chat continuation send was not confirmed");
             }
+
+            // The send has crossed the backend launch boundary. Consume the baton now,
+            // otherwise the root-page refresh loop can replay the same continuation
+            // before ChatGPT finishes the SPA navigation into the new conversation.
+            localStorage.removeItem(ROTATION_STORAGE_KEY);
             console.info("[cq][context-guard] resumed in fresh conversation");
         } catch (error) {
             try {

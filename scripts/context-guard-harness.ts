@@ -27,11 +27,18 @@ assert.deepEqual(messages, [
   { role: "assistant", text: "I inspected the repo." },
 ]);
 
+assert.equal(DEFAULT_CONTEXT_GUARD_CONFIG.softTokenBudget, 40_000);
+assert.equal(DEFAULT_CONTEXT_GUARD_CONFIG.criticalTokenBudget, 50_000);
+
 const below = snapshotContextBudget([{ role: "user", text: "x".repeat(1000) }]);
 assert.equal(below.soft, false);
 assert.equal(below.critical, false);
 
-const above = snapshotContextBudget([{ role: "user", text: "x".repeat(205000) }]);
+const softOnly = snapshotContextBudget([{ role: "user", text: "x".repeat(102400) }]);
+assert.equal(softOnly.soft, true);
+assert.equal(softOnly.critical, false);
+
+const above = snapshotContextBudget([{ role: "user", text: "x".repeat(130000) }]);
 assert.equal(above.soft, true);
 assert.equal(above.critical, true);
 

@@ -10,8 +10,10 @@ export interface ContextGuardConfig {
 }
 
 export const DEFAULT_CONTEXT_GUARD_CONFIG: ContextGuardConfig = {
-  softTokenBudget: 55_000,
-  criticalTokenBudget: 70_000,
+  // Keep a deliberately large safety margin below ChatGPT's opaque internal context limit.
+  // The estimate is DOM-based, so rotation must happen well before a hard failure.
+  softTokenBudget: 40_000,
+  criticalTokenBudget: 50_000,
   pollMs: 2_000,
   recentMessages: 4,
   recentMessageChars: 2_500,

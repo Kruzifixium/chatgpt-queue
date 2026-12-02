@@ -583,14 +583,6 @@ class ContentRuntime {
         }
     };
 
-    private clearRotationState = () => {
-        try {
-            localStorage.removeItem(ROTATION_STORAGE_KEY);
-        } catch (_) {
-            /* noop */
-        }
-    };
-
     private fillRotationComposer = (text: string): boolean => {
         const editor = findEditor();
         if (!editor) return false;
@@ -724,7 +716,6 @@ class ContentRuntime {
         if (!this.composerController || this.contextRotationInFlight) return;
 
         this.contextRotationInFlight = true;
-        this.clearRotationState();
 
         try {
             await new Promise((resolve) => setTimeout(resolve, 900));

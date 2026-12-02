@@ -16,12 +16,14 @@
     "format": "prettier --write . --ignore-path .gitignore --ignore-path .prettierignore",
     "typecheck": "tsc --noEmit && echo '\u001b[32m✔ TypeScript check passed\u001b[0m' || { echo '\u001b[31m✖ TypeScript check failed\u001b[0m'; exit 1; }",
     "check": "sh -c 'pnpm lint; L=$?; pnpm typecheck; T=$?; if [ \"$L\" -eq 0 ] && [ \"$T\" -eq 0 ]; then echo \"\\u001b[32m✔ Lint and TypeScript check passed\\u001b[0m\"; elif [ \"$L\" -ne 0 ] && [ \"$T\" -ne 0 ]; then echo \"\\u001b[31m✖ Both lint and TypeScript failed\\u001b[0m\"; elif [ \"$L\" -ne 0 ]; then echo \"\\u001b[31m✖ Lint failed\\u001b[0m\"; else echo \"\\u001b[31m✖ TypeScript check failed\\u001b[0m\"; fi'",
-    "test": "pnpm run typecheck && pnpm run test:storage && pnpm run test:models && pnpm run test:attachments && pnpm run test:controllers",
+    "test": "pnpm run typecheck && pnpm run test:storage && pnpm run test:models && pnpm run test:attachments && pnpm run test:controllers && pnpm run test:context-guard && pnpm run test:dom-adapters",
     "test:storage": "tsx scripts/storage-manager-harness.ts",
     "test:models": "tsx scripts/model-menu-harness.ts",
     "test:attachments": "tsx scripts/attachments-harness.ts",
     "test:controllers": "tsx scripts/controller-harness.ts",
-    "postinstall": "wxt prepare"
+    "postinstall": "wxt prepare",
+    "test:context-guard": "tsx scripts/context-guard-harness.ts",
+    "test:dom-adapters": "tsx scripts/dom-adapters-harness.ts"
   },
   "keywords": [
     "chatgpt",
